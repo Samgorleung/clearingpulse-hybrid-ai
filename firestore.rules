@@ -1,0 +1,169 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // Validation Helper: SettlementException
+    function isValidSettlementException(data) {
+      return data.keys().hasAll([
+          'ownerId', 'tradeRef', 'isin', 'ticker', 'notionalCurrency',
+          'notionalAmount', 'isoFailCode', 'hoursToCutOff', 'csdrDailyPenaltyEur',
+          'isMultiLegNetting', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'tradeRef', 'isin', 'ticker', 'notionalCurrency',
+          'notionalAmount', 'isoFailCode', 'hoursToCutOff', 'csdrDailyPenaltyEur',
+          'isMultiLegNetting', 'status', 'schemaHealed', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.tradeRef is string && data.tradeRef.size() >= 3 && data.tradeRef.size() <= 64
+        && data.isin is string && data.isin.size() == 12 && data.isin.matches('^[A-Z]{2}[A-Z0-9]{10}$')
+        && data.ticker is string && data.ticker.size() >= 1 && data.ticker.size() <= 32
+        && data.notionalCurrency is string && data.notionalCurrency.size() == 3 && data.notionalCurrency.matches('^[A-Z]{3}$')
+        && data.notionalAmount is number && data.notionalAmount > 0
+        && data.isoFailCode in ['LACK', 'MONY', 'PREA', 'NORE', 'PART']
+        && data.hoursToCutOff is number && data.hoursToCutOff >= 0
+        && data.csdrDailyPenaltyEur is number && data.csdrDailyPenaltyEur >= 0
+        && data.isMultiLegNetting is bool
+        && data.status in ['UNTRIAGED', 'DETECTED_LOCAL', 'CURE_STAGED', 'ESCALATED_CLOUD', 'RESOLVED']
+        && (!('schemaHealed' in data) || data.schemaHealed is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Helper: TriageAuditLog (Immutable Append-Only)
+    function isValidTriageAuditLog(data) {
+      return data.keys().hasAll([
+          'ownerId', 'exceptionId', 'tradeRef', 'inferenceSource',
+          'routingMode', 'latencyMs', 'piiScrubbed', 'schemaHealed',
+          'modelUsed', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'exceptionId', 'tradeRef', 'inferenceSource',
+          'routingMode', 'latencyMs', 'piiScrubbed', 'schemaHealed',
+          'modelUsed', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.exceptionId)
+        && data.tradeRef is string && data.tradeRef.size() >= 3 && data.tradeRef.size() <= 64
+        && data.inferenceSource in ['ON_DEVICE', 'IN_CLOUD']
+        && data.routingMode in ['ONLY_ON_DEVICE', 'PREFER_ON_DEVICE', 'PREFER_IN_CLOUD']
+        && data.latencyMs is number && data.latencyMs >= 0
+        && data.piiScrubbed is bool
+        && data.schemaHealed is bool
+        && data.modelUsed is string && data.modelUsed.size() >= 1 && data.modelUsed.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    // Validation Helper: RemoteConfigPolicy
+    function isValidRemoteConfigPolicy(data) {
+      return data.keys().hasAll([
+          'ownerId', 'complexityThreshold', 'marketCloseVolatilityMode',
+          'forceLocalPrivacyLock', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'complexityThreshold', 'marketCloseVolatilityMode',
+          'forceLocalPrivacyLock', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.complexityThreshold is number
+        && data.complexityThreshold >= 1 && data.complexityThreshold <= 10
+        && data.marketCloseVolatilityMode is bool
+        && data.forceLocalPrivacyLock is bool
+        && data.updatedAt is timestamp;
+    }
+
+    // Collection 1: settlementExceptions
+    match /settlementExceptions/{exceptionId} {
+      allow get: if isSignedIn() && isValidId(exceptionId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(exceptionId)
+        && isValidSettlementException(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(exceptionId)
+        && existing().ownerId == request.auth.uid
+        && existing().status != 'RESOLVED'
+        && isValidSettlementException(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'isoFailCode', 'schemaHealed', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // Collection 2: triageAuditLogs (Immutable Zero-Trust Audit Trail)
+    match /triageAuditLogs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(logId)
+        && isValidTriageAuditLog(incoming())
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/settlementExceptions/$(incoming().exceptionId));
+
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Collection 3: remoteConfigPolicies
+    match /remoteConfigPolicies/{policyId} {
+      allow get: if isSignedIn() && isValidId(policyId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(policyId)
+        && policyId == request.auth.uid
+        && isValidRemoteConfigPolicy(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(policyId)
+        && policyId == request.auth.uid
+        && existing().ownerId == request.auth.uid
+        && isValidRemoteConfigPolicy(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'complexityThreshold', 'marketCloseVolatilityMode', 'forceLocalPrivacyLock', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+  }
+}

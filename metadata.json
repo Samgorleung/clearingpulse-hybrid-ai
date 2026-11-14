@@ -1,0 +1,6 @@
+{
+  "name": "ClearingPulse",
+  "description": "Hybrid AI Post-Trade Exception & Settlement Triage Workstation for SWIFT MT548 and ISO 20022 (sese.024) settlement fails under CSDR penalty regimes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

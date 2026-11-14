@@ -1,0 +1,37 @@
+# Changelog
+
+All notable changes to **ClearingPulse** (Hybrid AI Post-Trade Exception & Settlement Triage Workstation) are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.1.1] - 2026-11-14
+
+### Added
+- **Automatic AI Studio Firebase Integration**: Provisioned Cloud Firestore (`ai-studio-clearingpulse-2eff7af8-af7e-4f61-87a0-d2fe29298737`) and Firebase Authentication into `firebase-applet-config.json`.
+- **Google Sign-In & Live Firestore Sync**: Added Google Sign-In/Sign-Out (`signInWithPopup`) inside the Router & Policy drawer and deployed `firestore.rules` for `settlementExceptions`, `triageAuditLogs`, and `remoteConfigPolicies`.
+- **Firestore Diagnostics & Connection Verification**: Added `getDocFromServer` startup verification and structured `handleFirestoreError` telemetry in `src/services/firebaseConfig.ts`.
+
+### Removed
+- **Deleted `.env.example`**: Removed manual `VITE_FIREBASE_*` environment variable prompts in favor of zero-config `firebase-applet-config.json` provisioning.
+
+## [1.1.0] - 2026-11-14
+
+### Added
+- **12-Column Master-Detail Split Workspace**: Eliminated vertical page scrolling on desktop by locking the Live 2x2 CSDR Cut-Off Matrix in the Left 6-column Master pane and the active trade's 3-Step Triage Pipeline in the Right 6-column Detail pane.
+- **Collapsible Router & Remote Config Policy Popover Drawer**: Consolidated Hybrid Routing Mode (`ONLY_ON_DEVICE`, `PREFER_ON_DEVICE`, `PREFER_IN_CLOUD`), Complexity Threshold slider (`1–10`), Market Close Surge toggle, and Zero-Trust Privacy Lock into an on-demand header drawer.
+- **Dismissible 3-Step Quick Onboarding Guide**: Added an inline workflow banner guiding operators from Matrix selection (`Step 1`) to On-Device Nano 4 triage (`Step 2`) and Cloud Airlock escalation (`Step 3`).
+- **Built-In Changelog & "What's New (v1.1.0)" Modal**: Added `CHANGELOG.md`, `src/data/changelog.ts`, and an interactive release notes modal accessible from the top header bar.
+- **Firebase GitHub Handoff Scaffolding**: Added `firebase-blueprint.json`, hardened `firestore.rules` (securing `settlementExceptions`, `triageAuditLogs`, and `remoteConfigPolicies`), and `src/services/firebaseConfig.ts` with modular initialization and graceful local fallback.
+
+### Changed
+- **Single Sleek Header Bar & 1-Line KPI Ribbon**: Condensed the previous 4 stacked top control bars into a unified single-row workstation header paired with a compact tabular-numerals KPI ribbon.
+- **Collapsible Raw SWIFT / Airlock Comparison Drawer**: Moved the Raw SWIFT MT548 / ISO 20022 (`sese.024`) payload editor and Zero-Trust Airlock comparison into a sleek collapsible drawer inside the Detail pane with one-click `"Apply Cure"` and `"Copy Counterparty Notice"` actions.
+
+## [1.0.0] - 2026-11-14
+
+### Added
+- **Initial ClearingPulse Architecture**: Built the core Hybrid AI Post-Trade Exception & Settlement Triage platform for SWIFT MT548 and ISO 20022 (`sese.024`) settlement fails under EU CSDR penalty regimes.
+- **Live 2x2 CSDR Cut-Off Matrix**: Plotted 6 realistic post-trade fail scenarios (`LACK`, `MONY`, `PART`, `PREA`, `NORE`, and 3-leg cross-currency netting chains) across T2S cut-off urgency vs. daily CSDR cash penalty exposure.
+- **Self-Healing Schema Reconciler**: Deterministically repaired truncated `:97A::SAFE//` fields, missing ISINs/notionals, and unmapped `NORE` codes prior to React state updates.
+- **Zero-Trust Privacy Airlock**: Locally tokenized counterparty BICs (`[BIC-MASKED-...]`), safekeeping accounts (`[ACCT-MASKED-...]`), and trader emails (`[TRADER-PII-...]`) before Cloud Gemini 4 Hydrogen escalation.
+- **Dual-Surface Chrome Extension Side-Panel Preview**: Added a 380px fixed-width Chrome `sidePanel` simulation alongside a mock T2S / Euroclear web portal.

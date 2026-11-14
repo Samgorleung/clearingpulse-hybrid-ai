@@ -1,0 +1,229 @@
+{
+  "entities": {
+    "SettlementException": {
+      "title": "SettlementException",
+      "description": "Normalized post-trade SWIFT MT548 or ISO 20022 (sese.024) settlement fail record under CSDR monitoring.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated operator UID owning this workspace record.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tradeRef": {
+          "type": "string",
+          "description": "Unique settlement instruction reference (:20C::SEME//).",
+          "minLength": 3,
+          "maxLength": 64
+        },
+        "isin": {
+          "type": "string",
+          "description": "12-character ISIN security identifier.",
+          "minLength": 12,
+          "maxLength": 12,
+          "pattern": "^[A-Z]{2}[A-Z0-9]{10}$"
+        },
+        "ticker": {
+          "type": "string",
+          "description": "Exchange ticker or bond descriptor.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "notionalCurrency": {
+          "type": "string",
+          "description": "ISO 4217 3-letter settlement currency.",
+          "minLength": 3,
+          "maxLength": 3,
+          "pattern": "^[A-Z]{3}$"
+        },
+        "notionalAmount": {
+          "type": "number",
+          "description": "Gross settlement notional amount."
+        },
+        "isoFailCode": {
+          "type": "string",
+          "description": "Reconciled ISO 20022 settlement fail reason code.",
+          "enum": ["LACK", "MONY", "PREA", "NORE", "PART"]
+        },
+        "hoursToCutOff": {
+          "type": "number",
+          "description": "Remaining hours until T2S 16:00 CET DVP cut-off."
+        },
+        "csdrDailyPenaltyEur": {
+          "type": "number",
+          "description": "Estimated CSDR Art. 7 daily cash penalty exposure in EUR."
+        },
+        "isMultiLegNetting": {
+          "type": "boolean",
+          "description": "True when instruction is tied to a multi-leg cross-currency netting chain."
+        },
+        "status": {
+          "type": "string",
+          "description": "Current operational triage lifecycle status.",
+          "enum": ["UNTRIAGED", "DETECTED_LOCAL", "CURE_STAGED", "ESCALATED_CLOUD", "RESOLVED"]
+        },
+        "schemaHealed": {
+          "type": "boolean",
+          "description": "Indicates if malformed or NORE fields were locally self-healed."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when exception was ingested."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest status transition."
+        }
+      },
+      "required": [
+        "ownerId",
+        "tradeRef",
+        "isin",
+        "ticker",
+        "notionalCurrency",
+        "notionalAmount",
+        "isoFailCode",
+        "hoursToCutOff",
+        "csdrDailyPenaltyEur",
+        "isMultiLegNetting",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TriageAuditLog": {
+      "title": "TriageAuditLog",
+      "description": "Zero-trust immutable audit entry recording On-Device vs. Cloud Gemini routing telemetry and PII airlock scrubbing.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated operator UID who triggered triage.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "exceptionId": {
+          "type": "string",
+          "description": "Referenced settlementExceptions document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tradeRef": {
+          "type": "string",
+          "description": "Trade reference string.",
+          "minLength": 3,
+          "maxLength": 64
+        },
+        "inferenceSource": {
+          "type": "string",
+          "description": "Execution target for the AI triage step.",
+          "enum": ["ON_DEVICE", "IN_CLOUD"]
+        },
+        "routingMode": {
+          "type": "string",
+          "description": "Active hybrid router policy mode.",
+          "enum": ["ONLY_ON_DEVICE", "PREFER_ON_DEVICE", "PREFER_IN_CLOUD"]
+        },
+        "latencyMs": {
+          "type": "number",
+          "description": "Measured triage latency in milliseconds."
+        },
+        "piiScrubbed": {
+          "type": "boolean",
+          "description": "Confirms local airlock masking of BICs and safekeeping accounts."
+        },
+        "schemaHealed": {
+          "type": "boolean",
+          "description": "Confirms local self-healing schema reconciliation."
+        },
+        "modelUsed": {
+          "type": "string",
+          "description": "Model identifier used for inference.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "exceptionId",
+        "tradeRef",
+        "inferenceSource",
+        "routingMode",
+        "latencyMs",
+        "piiScrubbed",
+        "schemaHealed",
+        "modelUsed",
+        "createdAt"
+      ]
+    },
+    "RemoteConfigPolicy": {
+      "title": "RemoteConfigPolicy",
+      "description": "Governance thresholds controlling hybrid On-Device vs. Cloud Gemini routing escalation.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated operator UID owning this policy.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "complexityThreshold": {
+          "type": "number",
+          "description": "Complexity score threshold (1-10) for Cloud escalation."
+        },
+        "marketCloseVolatilityMode": {
+          "type": "boolean",
+          "description": "Lowers T2S cut-off window threshold during market close surges."
+        },
+        "forceLocalPrivacyLock": {
+          "type": "boolean",
+          "description": "Forces 100% On-Device Gemini Nano 4 execution with zero cloud egress."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of policy update."
+        }
+      },
+      "required": [
+        "ownerId",
+        "complexityThreshold",
+        "marketCloseVolatilityMode",
+        "forceLocalPrivacyLock",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/settlementExceptions/{exceptionId}": {
+      "schema": {
+        "$ref": "#/entities/SettlementException"
+      },
+      "description": "Stores normalized post-trade SWIFT MT548 / ISO 20022 settlement exceptions per operator."
+    },
+    "/triageAuditLogs/{logId}": {
+      "schema": {
+        "$ref": "#/entities/TriageAuditLog"
+      },
+      "description": "Immutable audit trail of Hybrid AI routing decisions, latency telemetry, and PII airlock compliance."
+    },
+    "/remoteConfigPolicies/{policyId}": {
+      "schema": {
+        "$ref": "#/entities/RemoteConfigPolicy"
+      },
+      "description": "Operator-scoped Firebase Remote Config governance thresholds for hybrid AI routing."
+    }
+  }
+}
