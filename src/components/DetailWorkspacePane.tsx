@@ -66,8 +66,32 @@ export const DetailWorkspacePane: React.FC<DetailWorkspacePaneProps> = ({
   const { detectCard, cureCard, escalateCard, telemetry } = triageResult;
   const isCured = exception.status === 'CURE_STAGED' || exception.status === 'RESOLVED';
 
+  const copyTextSafely = async (text: string): Promise<void> => {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        return;
+      }
+    } catch {
+      // Fallback to execCommand inside restricted iframes
+    }
+    try {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.setAttribute('readonly', '');
+      textarea.style.position = 'fixed';
+      textarea.style.left = '-9999px';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+    } catch {
+      // Ignore if clipboard blocked by browser sandbox
+    }
+  };
+
   const handleCopyNotice = () => {
-    navigator.clipboard?.writeText(
+    void copyTextSafely(
       `Subject: ${escalateCard.counterpartyNoticeSubject}\n\n${escalateCard.bilateralSettlementNotice}`
     );
     setCopiedNotice(true);
@@ -75,7 +99,7 @@ export const DetailWorkspacePane: React.FC<DetailWorkspacePaneProps> = ({
   };
 
   const handleCopySwift = () => {
-    navigator.clipboard?.writeText(cureCard.swiftCommandSnippet);
+    void copyTextSafely(cureCard.swiftCommandSnippet);
     setCopiedSwift(true);
     setTimeout(() => setCopiedSwift(false), 2000);
   };
@@ -234,7 +258,9 @@ export const DetailWorkspacePane: React.FC<DetailWorkspacePaneProps> = ({
               {detectCard.plainEnglishCause}
             </p>
 
-            {detectCard.schemaHealed && detectCard.healedFieldsLog.length > 0 && (
+            {detectCard.schemaHealed &&
+              Array.isArray(detectCard.healedFieldsLog) &&
+              detectCard.healedFieldsLog.length > 0 && (
               <div className="rounded border border-amber-500/30 bg-amber-500/10 p-2 text-[11px] font-mono text-amber-200 space-y-0.5">
                 {detectCard.healedFieldsLog.map((log, i) => (
                   <div key={i}>• {log}</div>
@@ -266,7 +292,10 @@ export const DetailWorkspacePane: React.FC<DetailWorkspacePaneProps> = ({
             </div>
 
             <ol className="space-y-1 text-xs text-slate-300 list-decimal list-inside">
-              {cureCard.operationalSteps.map((step, idx) => (
+              {(Array.isArray(cureCard.operationalSteps)
+                ? cureCard.operationalSteps
+                : []
+              ).map((step, idx) => (
                 <li key={idx}>{step}</li>
               ))}
             </ol>
@@ -331,7 +360,10 @@ export const DetailWorkspacePane: React.FC<DetailWorkspacePaneProps> = ({
             </pre>
 
             <ul className="space-y-1 text-[11px] text-slate-400">
-              {escalateCard.multiLegResolutionPlan.map((step, i) => (
+              {(Array.isArray(escalateCard.multiLegResolutionPlan)
+                ? escalateCard.multiLegResolutionPlan
+                : []
+              ).map((step, i) => (
                 <li key={i}>• {step}</li>
               ))}
             </ul>

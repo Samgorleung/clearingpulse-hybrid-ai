@@ -33,9 +33,10 @@ async function startServer() {
 
       const apiKey = process.env.GEMINI_API_KEY;
       if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-        res.status(503).json({
-          error: 'GEMINI_API_KEY not configured on server',
+        res.status(200).json({
+          status: 'FALLBACK_TO_LOCAL_AIRLOCK',
           fallbackAvailable: true,
+          result: null,
         });
         return;
       }
@@ -149,10 +150,11 @@ Provide a structured 3-Step Post-Trade Triage & Resolution plan in JSON matching
         modelUsed: 'gemini-4-hydrogen',
       });
     } catch (error: any) {
-      console.error('Cloud Gemini triage error:', error?.message || error);
-      res.status(500).json({
-        error: error?.message || 'Cloud Gemini inference error',
+      console.warn('Cloud Gemini triage fallback triggered:', error?.message || error);
+      res.status(200).json({
+        status: 'FALLBACK_TO_LOCAL_AIRLOCK',
         fallbackAvailable: true,
+        result: null,
       });
     }
   });

@@ -91,11 +91,24 @@ let appCheckReadyFlag = false;
 let appCheckStatusValue: AppCheckStatus = 'STANDBY_NO_KEY';
 let remoteConfigReadyFlag = false;
 
+function isFormattedFirestoreError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  try {
+    const parsed = JSON.parse(error.message) as Partial<FirestoreErrorInfo>;
+    return Boolean(parsed && parsed.operationType && parsed.authInfo);
+  } catch {
+    return false;
+  }
+}
+
 function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
   path: string | null
 ): never {
+  if (isFormattedFirestoreError(error)) {
+    throw error;
+  }
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
@@ -130,6 +143,27 @@ async function testConnection(database: Firestore): Promise<void> {
   }
 }
 
+function clearAppCheckDebugTokenFlag(): void {
+  try {
+    const globalSelf = self as unknown as {
+      FIREBASE_APPCHECK_DEBUG_TOKEN?: boolean | string;
+    };
+    if ('FIREBASE_APPCHECK_DEBUG_TOKEN' in globalSelf) {
+      delete globalSelf.FIREBASE_APPCHECK_DEBUG_TOKEN;
+    }
+    if (typeof window !== 'undefined') {
+      const globalWin = window as unknown as {
+        FIREBASE_APPCHECK_DEBUG_TOKEN?: boolean | string;
+      };
+      if ('FIREBASE_APPCHECK_DEBUG_TOKEN' in globalWin) {
+        delete globalWin.FIREBASE_APPCHECK_DEBUG_TOKEN;
+      }
+    }
+  } catch {
+    // Ignore read-only global contexts
+  }
+}
+
 function initAppCheck(app: FirebaseApp): void {
   if (appCheckInstance || typeof window === 'undefined') return;
 
@@ -143,7 +177,8 @@ function initAppCheck(app: FirebaseApp): void {
   ).trim();
   const enableDebug = env.VITE_ENABLE_APPCHECK_DEBUG === 'true';
 
-  if (!siteKey && !enableDebug) {
+  if (!siteKey) {
+    clearAppCheckDebugTokenFlag();
     appCheckReadyFlag = false;
     appCheckStatusValue = 'STANDBY_NO_KEY';
     return;
@@ -154,21 +189,19 @@ function initAppCheck(app: FirebaseApp): void {
       (
         self as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN?: boolean | string }
       ).FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+    } else {
+      clearAppCheckDebugTokenFlag();
     }
 
-    if (siteKey) {
-      appCheckInstance = initializeAppCheck(app, {
-        provider: new ReCaptchaV3Provider(siteKey),
-        isTokenAutoRefreshEnabled: true,
-      });
-      appCheckReadyFlag = true;
-      appCheckStatusValue = 'ACTIVE';
-    } else {
-      appCheckReadyFlag = false;
-      appCheckStatusValue = 'STANDBY_NO_KEY';
-    }
+    appCheckInstance = initializeAppCheck(app, {
+      provider: new ReCaptchaV3Provider(siteKey),
+      isTokenAutoRefreshEnabled: true,
+    });
+    appCheckReadyFlag = true;
+    appCheckStatusValue = 'ACTIVE';
   } catch (err) {
     console.warn('[ClearingPulse] App Check initialization deferred:', err);
+    clearAppCheckDebugTokenFlag();
     appCheckReadyFlag = false;
     appCheckStatusValue = 'ERROR';
   }
@@ -178,6 +211,9 @@ function initRemoteConfig(app: FirebaseApp): void {
   if (remoteConfigInstance || typeof window === 'undefined') return;
 
   try {
+    const env =
+      (import.meta as unknown as { env?: Record<string, string | undefined> })
+        .env ?? {};
     const rc = getFirebaseRemoteConfig(app);
     rc.settings.minimumFetchIntervalMillis = 300_000;
     rc.defaultConfig = {
@@ -188,9 +224,11 @@ function initRemoteConfig(app: FirebaseApp): void {
     remoteConfigInstance = rc;
     remoteConfigReadyFlag = true;
 
-    void fetchAndActivate(rc).catch(() => {
-      // Safe fallback to defaultConfig when offline or Remote Config template is not yet published
-    });
+    if (env.VITE_ENABLE_REMOTE_CONFIG_FETCH === 'true') {
+      void fetchAndActivate(rc).catch(() => {
+        // Safe fallback to defaultConfig when offline or Remote Config template is not yet published
+      });
+    }
   } catch (err) {
     console.warn('[ClearingPulse] Remote Config initialization skipped:', err);
     remoteConfigReadyFlag = false;
@@ -290,14 +328,31 @@ export function subscribeToAuthState(
 export async function signInWithGoogle(): Promise<User | null> {
   initializeFirebaseServices();
   if (!firebaseAuth) return null;
-  const provider = new GoogleAuthProvider();
-  const cred = await signInWithPopup(firebaseAuth, provider);
-  return cred.user;
+  try {
+    const provider = new GoogleAuthProvider();
+    const cred = await signInWithPopup(firebaseAuth, provider);
+    return cred.user;
+  } catch (error: unknown) {
+    const code = (error as { code?: string })?.code ?? '';
+    if (
+      code === 'auth/popup-closed-by-user' ||
+      code === 'auth/cancelled-popup-request' ||
+      code === 'auth/popup-blocked'
+    ) {
+      return null;
+    }
+    console.warn('[ClearingPulse] Google Sign-In interrupted:', code || error);
+    return null;
+  }
 }
 
 export async function signOutFirebase(): Promise<void> {
   if (!firebaseAuth) return;
-  await signOut(firebaseAuth);
+  try {
+    await signOut(firebaseAuth);
+  } catch (error) {
+    console.warn('[ClearingPulse] Sign-Out warning:', error);
+  }
 }
 
 /**
@@ -318,23 +373,17 @@ export async function persistRemoteConfigPolicy(
     const path = `remoteConfigPolicies/${uid}`;
     const ref = doc(firestoreDb, 'remoteConfigPolicies', uid);
     try {
-      const snap = await getDoc(ref);
-      if (!snap.exists()) {
-        await setDoc(ref, {
+      await setDoc(
+        ref,
+        {
           ownerId: uid,
           complexityThreshold: policy.complexityThreshold,
           marketCloseVolatilityMode: policy.marketCloseVolatilityMode,
           forceLocalPrivacyLock: policy.forceLocalPrivacyLock,
           updatedAt: serverTimestamp(),
-        });
-      } else {
-        await updateDoc(ref, {
-          complexityThreshold: policy.complexityThreshold,
-          marketCloseVolatilityMode: policy.marketCloseVolatilityMode,
-          forceLocalPrivacyLock: policy.forceLocalPrivacyLock,
-          updatedAt: serverTimestamp(),
-        });
-      }
+        },
+        { merge: true }
+      );
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, path);
     }
@@ -354,7 +403,7 @@ export function loadLocalRemoteConfigPolicy(): Partial<RemoteConfigParams> | nul
 
 /**
  * Syncs normalized settlement exception status to Firestore `settlementExceptions/{id}`
- * respecting create vs update security rule gates.
+ * using merge writes to avoid create/update race conditions.
  */
 export async function syncSettlementExceptionStatus(
   exception: TradeException
@@ -366,9 +415,9 @@ export async function syncSettlementExceptionStatus(
   const ref = doc(firestoreDb, 'settlementExceptions', docId);
 
   try {
-    const snap = await getDoc(ref);
-    if (!snap.exists()) {
-      await setDoc(ref, {
+    await setDoc(
+      ref,
+      {
         ownerId: uid,
         tradeRef: exception.tradeRef.slice(0, 64),
         isin: exception.isin,
@@ -381,17 +430,10 @@ export async function syncSettlementExceptionStatus(
         isMultiLegNetting: Boolean(exception.isMultiLegNetting),
         status: exception.status,
         schemaHealed: Boolean(exception.schemaHealed),
-        createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      });
-    } else if (snap.data()?.status !== 'RESOLVED') {
-      await updateDoc(ref, {
-        status: exception.status,
-        isoFailCode: exception.isoFailCode,
-        schemaHealed: Boolean(exception.schemaHealed),
-        updatedAt: serverTimestamp(),
-      });
-    }
+      },
+      { merge: true }
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }

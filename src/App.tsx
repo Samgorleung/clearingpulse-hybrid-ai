@@ -33,6 +33,7 @@ import { CsdrCutoffMatrix } from './components/CsdrCutoffMatrix';
 import { DetailWorkspacePane } from './components/DetailWorkspacePane';
 import { ExtensionSidePanelPreview } from './components/ExtensionSidePanelPreview';
 import { WhatsNewModal } from './components/WhatsNewModal';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { X, Compass } from 'lucide-react';
 
 const ONBOARDING_DISMISSED_KEY = 'clearingpulse_onboarding_dismissed_v1_1_0';
@@ -222,7 +223,8 @@ export default function App() {
   const currentTriageResult = triageMap[selectedException.id] || null;
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+    <ErrorBoundary>
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
       {/* Condensed Single Header Bar + Policy Popover Drawer + 1-Line KPI Ribbon */}
       <WorkstationHeader
         routingMode={routingMode}
@@ -314,6 +316,7 @@ export default function App() {
         isOpen={whatsNewOpen}
         onClose={() => setWhatsNewOpen(false)}
       />
-    </div>
+      </div>
+    </ErrorBoundary>
   );
 }

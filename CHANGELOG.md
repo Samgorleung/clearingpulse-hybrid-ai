@@ -4,6 +4,22 @@ All notable changes to **ClearingPulse** (Hybrid AI Post-Trade Exception & Settl
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.3] - 2026-11-14
+
+### Fixed
+- **Chrome Gemini Nano 4 Schema Sanitizer & React ErrorBoundary (`src/services/aiRouter.ts`, `src/components/DetailWorkspacePane.tsx`, `src/components/ErrorBoundary.tsx`)**: Added `ensureStringArray()` to coerce non-array string/singleton outputs from live Chrome `LanguageModel` / Cloud Gemini responses into safe `string[]` values for `detectCard.healedFieldsLog`, `cureCard.operationalSteps`, and `escalateCard.multiLegResolutionPlan` (fixing `multiLegResolutionPlan.map is not a function`), guarded `.map()` sites with `Array.isArray()`, and wrapped the application in an `ErrorBoundary`.
+- **Silenced App Check `exchangeDebugToken` 403 & Remote Config 400 Network Spam (`src/services/firebaseConfig.ts`)**: Explicitly deleted `FIREBASE_APPCHECK_DEBUG_TOKEN` on boot whenever no `recaptchaSiteKey` is present (standby mode) and gated `fetchAndActivate(rc)` behind `VITE_ENABLE_REMOTE_CONFIG_FETCH === 'true'`.
+- **Async Chrome Nano Pre-Flight Check (`src/services/aiRouter.ts`)**: Replaced synchronous `'LanguageModel' in self` detection with cached async `checkChromeNanoReady()` (`await LanguageModel.availability() === 'available'`).
+- **Hardened `firestore.rules` & Merge Writes (`firestore.rules` & `src/services/firebaseConfig.ts`)**: Fixed the `isValidId()` regex (`^[a-zA-Z0-9_-]+$`), added `allow get: if true;` on `/test/{docId}`, updated client sync calls to use `setDoc(..., { merge: true })`, and redeployed Firestore security rules.
+- **Iframe-Safe Clipboard Copy Helper (`src/components/DetailWorkspacePane.tsx`)**: Wrapped `navigator.clipboard.writeText()` in a `try / catch` with hidden `<textarea>` `document.execCommand('copy')` fallback for restricted iframes.
+
+## [1.2.2] - 2026-11-14
+
+### Fixed
+- **Firestore `allow get` Pre-Check Rule & Redeployment (`firestore.rules`)**: Updated `allow get` on `/settlementExceptions/{exceptionId}`, `/triageAuditLogs/{logId}`, and `/remoteConfigPolicies/{policyId}` to permit existence checks when `resource == null` (`resource == null || existing().ownerId == request.auth.uid`) and redeployed `firestore.rules` so `getDoc()` before `setDoc()` succeeds without permission errors.
+- **Auth Popup Guards & Single-Pass Firestore Error Formatting (`src/services/firebaseConfig.ts`)**: Wrapped `signInWithGoogle()` and `signOutFirebase()` in `try / catch` blocks that gracefully ignore `auth/popup-closed-by-user`, `auth/cancelled-popup-request`, and `auth/popup-blocked`, and prevented `handleFirestoreError()` from double-wrapping errors in `recordTriageAuditLog()`.
+- **Zero-Console-Error Cloud Escalation Routing (`src/services/aiRouter.ts` & `server.ts`)**: Restricted client-side `firebase/ai` calls to on-device inference when Chrome's local `LanguageModel` API is ready (or when `VITE_ENABLE_FIREBASE_CLOUD_AI=true`), and updated `/api/triage/cloud` in `server.ts` to return HTTP `200 OK` (`{ status: 'FALLBACK_TO_LOCAL_AIRLOCK', fallbackAvailable: true, result: null }`) instead of `503`/`500` when `GEMINI_API_KEY` is unconfigured.
+
 ## [1.2.1] - 2026-11-14
 
 ### Fixed

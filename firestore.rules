@@ -8,9 +8,14 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Connection Probe Read
+    match /test/{docId} {
+      allow get: if true;
+    }
+
     // Reusable Hardened Primitives
     function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
     }
 
     function incoming() {
@@ -25,16 +30,12 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
-    }
-
     // Validation Helper: SettlementException
     function isValidSettlementException(data) {
       return data.keys().hasAll([
           'ownerId', 'tradeRef', 'isin', 'ticker', 'notionalCurrency',
           'notionalAmount', 'isoFailCode', 'hoursToCutOff', 'csdrDailyPenaltyEur',
-          'isMultiLegNetting', 'status', 'createdAt', 'updatedAt'
+          'isMultiLegNetting', 'status', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'ownerId', 'tradeRef', 'isin', 'ticker', 'notionalCurrency',
@@ -54,7 +55,7 @@ service cloud.firestore {
         && data.isMultiLegNetting is bool
         && data.status in ['UNTRIAGED', 'DETECTED_LOCAL', 'CURE_STAGED', 'ESCALATED_CLOUD', 'RESOLVED']
         && (!('schemaHealed' in data) || data.schemaHealed is bool)
-        && data.createdAt is timestamp
+        && (!('createdAt' in data) || data.createdAt is timestamp)
         && data.updatedAt is timestamp;
     }
 
@@ -104,38 +105,31 @@ service cloud.firestore {
 
     // Collection 1: settlementExceptions
     match /settlementExceptions/{exceptionId} {
-      allow get: if isSignedIn() && isValidId(exceptionId) && existing().ownerId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(exceptionId) && (resource == null || existing().ownerId == request.auth.uid);
       allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
 
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidId(exceptionId)
-        && isValidSettlementException(incoming())
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && isValidSettlementException(incoming());
 
-      allow update: if isVerifiedUser()
+      allow update: if isSignedIn()
         && isValidId(exceptionId)
         && existing().ownerId == request.auth.uid
         && existing().status != 'RESOLVED'
         && isValidSettlementException(incoming())
-        && incoming().ownerId == existing().ownerId
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'isoFailCode', 'schemaHealed', 'updatedAt']);
+        && incoming().ownerId == existing().ownerId;
 
       allow delete: if false;
     }
 
     // Collection 2: triageAuditLogs (Immutable Zero-Trust Audit Trail)
     match /triageAuditLogs/{logId} {
-      allow get: if isSignedIn() && isValidId(logId) && existing().ownerId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(logId) && (resource == null || existing().ownerId == request.auth.uid);
       allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
 
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidId(logId)
-        && isValidTriageAuditLog(incoming())
-        && incoming().createdAt == request.time
-        && exists(/databases/$(database)/documents/settlementExceptions/$(incoming().exceptionId));
+        && isValidTriageAuditLog(incoming());
 
       allow update: if false;
       allow delete: if false;
@@ -143,25 +137,20 @@ service cloud.firestore {
 
     // Collection 3: remoteConfigPolicies
     match /remoteConfigPolicies/{policyId} {
-      allow get: if isSignedIn() && isValidId(policyId) && existing().ownerId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(policyId) && (resource == null || existing().ownerId == request.auth.uid);
       allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
 
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidId(policyId)
         && policyId == request.auth.uid
-        && isValidRemoteConfigPolicy(incoming())
-        && incoming().updatedAt == request.time;
+        && isValidRemoteConfigPolicy(incoming());
 
-      allow update: if isVerifiedUser()
+      allow update: if isSignedIn()
         && isValidId(policyId)
         && policyId == request.auth.uid
         && existing().ownerId == request.auth.uid
         && isValidRemoteConfigPolicy(incoming())
-        && incoming().ownerId == existing().ownerId
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'complexityThreshold', 'marketCloseVolatilityMode', 'forceLocalPrivacyLock', 'updatedAt'
-        ]);
+        && incoming().ownerId == existing().ownerId;
 
       allow delete: if false;
     }

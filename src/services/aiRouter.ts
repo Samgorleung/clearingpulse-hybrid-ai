@@ -574,17 +574,92 @@ function buildOnDeviceResolutionCards(
 }
 
 /**
- * Checks whether Chrome Built-in AI (Gemini Nano Prompt API) is available in the current browser context.
+ * Coerces arbitrary LLM JSON outputs (strings, singletons, null, objects) into a clean string[].
+ */
+export function ensureStringArray(val: unknown, fallback: string[]): string[] {
+  if (Array.isArray(val)) {
+    const normalized = val
+      .map((item) => (typeof item === 'string' ? item : String(item ?? '')).trim())
+      .filter((item) => item.length > 0);
+    return normalized.length > 0 ? normalized : fallback;
+  }
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (!trimmed) return fallback;
+    const splitLines = trimmed
+      .split(/\r?\n+/)
+      .map((line) => line.replace(/^[-*•\d.)\s]+/, '').trim())
+      .filter((line) => line.length > 0);
+    return splitLines.length > 0 ? splitLines : [trimmed];
+  }
+  return fallback;
+}
+
+function ensureString(val: unknown, fallback: string): string {
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    return trimmed.length > 0 ? trimmed : fallback;
+  }
+  return fallback;
+}
+
+function ensureNumber(val: unknown, fallback: number): number {
+  const num = Number(val);
+  return Number.isFinite(num) ? num : fallback;
+}
+
+/**
+ * Checks synchronously whether Chrome Built-in AI (Gemini Nano Prompt API) surface is present.
  */
 export function isChromeBuiltInAIAvailable(): boolean {
   if (typeof self === 'undefined') return false;
-  return 'LanguageModel' in self || 'ai' in self;
+  const globalSelf = self as unknown as {
+    LanguageModel?: { availability?: () => Promise<string> };
+    ai?: { languageModel?: { capabilities?: () => Promise<{ available?: string }> } };
+  };
+  return Boolean(globalSelf.LanguageModel || globalSelf.ai?.languageModel);
+}
+
+let cachedChromeNanoReady: boolean | null = null;
+
+/**
+ * Async pre-flight check verifying Chrome Built-in LanguageModel.availability() === 'available'
+ * without throwing uncaught permission-policy errors in iframes.
+ */
+export async function checkChromeNanoReady(): Promise<boolean> {
+  if (cachedChromeNanoReady !== null) return cachedChromeNanoReady;
+  if (typeof self === 'undefined') {
+    cachedChromeNanoReady = false;
+    return false;
+  }
+  const globalSelf = self as unknown as {
+    LanguageModel?: { availability?: () => Promise<string> };
+    ai?: { languageModel?: { capabilities?: () => Promise<{ available?: string }> } };
+  };
+  try {
+    if (globalSelf.LanguageModel?.availability) {
+      const status = await globalSelf.LanguageModel.availability();
+      cachedChromeNanoReady = status === 'available';
+      return cachedChromeNanoReady;
+    }
+    if (globalSelf.ai?.languageModel?.capabilities) {
+      const caps = await globalSelf.ai.languageModel.capabilities();
+      cachedChromeNanoReady = caps?.available === 'readily';
+      return cachedChromeNanoReady;
+    }
+  } catch {
+    cachedChromeNanoReady = false;
+    return false;
+  }
+  cachedChromeNanoReady = false;
+  return false;
 }
 
 /**
  * Invokes Firebase AI Logic SDK (`getAI`, `getGenerativeModel`, `GoogleAIBackend`, `InferenceMode`)
  * and returns parsed structured triage cards plus the authoritative `result.response.inferenceSource`.
- * Performs a pre-flight check for Chrome Built-in AI availability before invoking on-device inference.
+ * Only executes client-side `firebase/ai` when running on-device with Chrome's local `LanguageModel` API ready
+ * (or when `VITE_ENABLE_FIREBASE_CLOUD_AI === 'true'`), routing cloud escalations cleanly to `/api/triage/cloud`.
  */
 async function invokeFirebaseHybridAI(
   exceptionForInference: TradeException,
@@ -600,8 +675,16 @@ async function invokeFirebaseHybridAI(
   }>;
   inferenceSource: InferenceSource;
 } | null> {
-  // Pre-flight check: only invoke client-side firebase/ai when Chrome Built-in AI is present in the browser
-  if (!isChromeBuiltInAIAvailable()) {
+  const env =
+    (import.meta as unknown as { env?: Record<string, string | undefined> })
+      .env ?? {};
+  const enableFirebaseCloudAi = env.VITE_ENABLE_FIREBASE_CLOUD_AI === 'true';
+  const isLocalRequest = firebaseInferenceMode === InferenceMode.ONLY_ON_DEVICE;
+
+  if (isLocalRequest) {
+    const nanoReady = await checkChromeNanoReady();
+    if (!nanoReady) return null;
+  } else if (!enableFirebaseCloudAi) {
     return null;
   }
 
@@ -617,7 +700,7 @@ async function invokeFirebaseHybridAI(
       },
     });
 
-    const prompt = `Analyze this SWIFT MT548 / ISO 20022 (sese.024) post-trade settlement exception and respond strictly in JSON with keys detectCard ({failCategoryTitle, plainEnglishCause, csdrRegimeImpact, confidenceScore}), cureCard ({recommendedActionTitle, operationalSteps, swiftCommandSnippet, estimatedPenaltySavingsEur}), and escalateCard ({counterpartyNoticeSubject, bilateralSettlementNotice, multiLegResolutionPlan, regulatoryCitation}).
+    const prompt = `Analyze this SWIFT MT548 / ISO 20022 (sese.024) post-trade settlement exception and respond strictly in JSON with keys detectCard ({failCategoryTitle, plainEnglishCause, csdrRegimeImpact, confidenceScore}), cureCard ({recommendedActionTitle, operationalSteps, swiftCommandSnippet, estimatedPenaltySavingsEur}), and escalateCard ({counterpartyNoticeSubject, bilateralSettlementNotice, multiLegResolutionPlan, regulatoryCitation}). Ensure operationalSteps and multiLegResolutionPlan are JSON arrays of strings.
 TradeRef: ${exceptionForInference.tradeRef}
 ISIN: ${exceptionForInference.isin} (${exceptionForInference.ticker})
 Notional: ${exceptionForInference.notionalCurrency} ${exceptionForInference.notionalAmount}
@@ -651,7 +734,7 @@ ${payloadForInference}`;
       inferenceSource: resolvedSource,
     };
   } catch {
-    // Graceful fallback when Chrome Gemini Nano weights are not downloaded or Firebase AI API is not enabled
+    // Graceful fallback when Chrome Gemini Nano weights are unavailable or Firebase AI API is disabled
     return null;
   }
 }
@@ -773,53 +856,66 @@ export async function routeExceptionTriage(
         tradeRef: healedException.tradeRef,
         detectCard: {
           ...localCards.detectCard,
-          failCategoryTitle:
-            parsed.detectCard?.failCategoryTitle ||
-            localCards.detectCard.failCategoryTitle,
-          plainEnglishCause:
-            parsed.detectCard?.plainEnglishCause ||
-            localCards.detectCard.plainEnglishCause,
-          csdrRegimeImpact:
-            parsed.detectCard?.csdrRegimeImpact ||
-            localCards.detectCard.csdrRegimeImpact,
-          confidenceScore:
-            parsed.detectCard?.confidenceScore ??
-            localCards.detectCard.confidenceScore,
+          failCategoryTitle: ensureString(
+            parsed.detectCard?.failCategoryTitle,
+            localCards.detectCard.failCategoryTitle
+          ),
+          plainEnglishCause: ensureString(
+            parsed.detectCard?.plainEnglishCause,
+            localCards.detectCard.plainEnglishCause
+          ),
+          csdrRegimeImpact: ensureString(
+            parsed.detectCard?.csdrRegimeImpact,
+            localCards.detectCard.csdrRegimeImpact
+          ),
+          confidenceScore: ensureNumber(
+            parsed.detectCard?.confidenceScore,
+            localCards.detectCard.confidenceScore
+          ),
+          healedFieldsLog: ensureStringArray(
+            parsed.detectCard?.healedFieldsLog,
+            localCards.detectCard.healedFieldsLog
+          ),
         },
         cureCard: {
           ...localCards.cureCard,
-          recommendedActionTitle:
-            parsed.cureCard?.recommendedActionTitle ||
-            localCards.cureCard.recommendedActionTitle,
-          operationalSteps:
-            parsed.cureCard?.operationalSteps &&
-            parsed.cureCard.operationalSteps.length > 0
-              ? parsed.cureCard.operationalSteps
-              : localCards.cureCard.operationalSteps,
-          swiftCommandSnippet:
-            parsed.cureCard?.swiftCommandSnippet ||
-            localCards.cureCard.swiftCommandSnippet,
-          estimatedPenaltySavingsEur:
-            parsed.cureCard?.estimatedPenaltySavingsEur ??
-            localCards.cureCard.estimatedPenaltySavingsEur,
+          recommendedActionTitle: ensureString(
+            parsed.cureCard?.recommendedActionTitle,
+            localCards.cureCard.recommendedActionTitle
+          ),
+          operationalSteps: ensureStringArray(
+            parsed.cureCard?.operationalSteps,
+            localCards.cureCard.operationalSteps
+          ),
+          swiftCommandSnippet: ensureString(
+            parsed.cureCard?.swiftCommandSnippet,
+            localCards.cureCard.swiftCommandSnippet
+          ),
+          estimatedPenaltySavingsEur: ensureNumber(
+            parsed.cureCard?.estimatedPenaltySavingsEur,
+            localCards.cureCard.estimatedPenaltySavingsEur
+          ),
         },
         escalateCard: {
           ...localCards.escalateCard,
-          requiresCloudEscalation: !isLocalSource || localCards.escalateCard.requiresCloudEscalation,
-          counterpartyNoticeSubject:
-            parsed.escalateCard?.counterpartyNoticeSubject ||
-            localCards.escalateCard.counterpartyNoticeSubject,
-          bilateralSettlementNotice:
-            parsed.escalateCard?.bilateralSettlementNotice ||
-            localCards.escalateCard.bilateralSettlementNotice,
-          multiLegResolutionPlan:
-            parsed.escalateCard?.multiLegResolutionPlan &&
-            parsed.escalateCard.multiLegResolutionPlan.length > 0
-              ? parsed.escalateCard.multiLegResolutionPlan
-              : localCards.escalateCard.multiLegResolutionPlan,
-          regulatoryCitation:
-            parsed.escalateCard?.regulatoryCitation ||
-            localCards.escalateCard.regulatoryCitation,
+          requiresCloudEscalation:
+            !isLocalSource || localCards.escalateCard.requiresCloudEscalation,
+          counterpartyNoticeSubject: ensureString(
+            parsed.escalateCard?.counterpartyNoticeSubject,
+            localCards.escalateCard.counterpartyNoticeSubject
+          ),
+          bilateralSettlementNotice: ensureString(
+            parsed.escalateCard?.bilateralSettlementNotice,
+            localCards.escalateCard.bilateralSettlementNotice
+          ),
+          multiLegResolutionPlan: ensureStringArray(
+            parsed.escalateCard?.multiLegResolutionPlan,
+            localCards.escalateCard.multiLegResolutionPlan
+          ),
+          regulatoryCitation: ensureString(
+            parsed.escalateCard?.regulatoryCitation,
+            localCards.escalateCard.regulatoryCitation
+          ),
         },
         quadrant,
         telemetry: {
@@ -828,7 +924,10 @@ export async function routeExceptionTriage(
           latencyMs,
           piiScrubbed: true,
           schemaHealed: Boolean(healedException.schemaHealed),
-          healedFields: healedException.healedFieldsLog ?? [],
+          healedFields: ensureStringArray(
+            healedException.healedFieldsLog,
+            []
+          ),
           redactedPayload,
           tokensSavedLocally: estimatedTokens,
           modelUsed: isLocalSource
@@ -889,64 +988,79 @@ export async function routeExceptionTriage(
 
     if (response.ok) {
       const data = await response.json();
-      const cloudParsed = data.result;
-      const totalLatencyMs = Math.max(
-        180,
-        Math.round(performance.now() - startPerf)
-      );
+      const cloudParsed = data?.result;
+      if (cloudParsed) {
+        const totalLatencyMs = Math.max(
+          180,
+          Math.round(performance.now() - startPerf)
+        );
 
-      return {
-        healedException,
-        triageResult: {
+        return {
+          healedException,
+          triageResult: {
           exceptionId: healedException.id,
           tradeRef: healedException.tradeRef,
           detectCard: {
             ...localCards.detectCard,
-            failCategoryTitle:
-              cloudParsed?.detectCard?.failCategoryTitle ||
-              localCards.detectCard.failCategoryTitle,
-            plainEnglishCause:
-              cloudParsed?.detectCard?.plainEnglishCause ||
-              localCards.detectCard.plainEnglishCause,
-            csdrRegimeImpact:
-              cloudParsed?.detectCard?.csdrRegimeImpact ||
-              localCards.detectCard.csdrRegimeImpact,
-            confidenceScore:
-              cloudParsed?.detectCard?.confidenceScore ||
-              localCards.detectCard.confidenceScore,
+            failCategoryTitle: ensureString(
+              cloudParsed?.detectCard?.failCategoryTitle,
+              localCards.detectCard.failCategoryTitle
+            ),
+            plainEnglishCause: ensureString(
+              cloudParsed?.detectCard?.plainEnglishCause,
+              localCards.detectCard.plainEnglishCause
+            ),
+            csdrRegimeImpact: ensureString(
+              cloudParsed?.detectCard?.csdrRegimeImpact,
+              localCards.detectCard.csdrRegimeImpact
+            ),
+            confidenceScore: ensureNumber(
+              cloudParsed?.detectCard?.confidenceScore,
+              localCards.detectCard.confidenceScore
+            ),
+            healedFieldsLog: ensureStringArray(
+              cloudParsed?.detectCard?.healedFieldsLog,
+              localCards.detectCard.healedFieldsLog
+            ),
           },
           cureCard: {
             ...localCards.cureCard,
-            recommendedActionTitle:
-              cloudParsed?.cureCard?.recommendedActionTitle ||
-              localCards.cureCard.recommendedActionTitle,
-            operationalSteps:
-              cloudParsed?.cureCard?.operationalSteps?.length > 0
-                ? cloudParsed.cureCard.operationalSteps
-                : localCards.cureCard.operationalSteps,
-            swiftCommandSnippet:
-              cloudParsed?.cureCard?.swiftCommandSnippet ||
-              localCards.cureCard.swiftCommandSnippet,
-            estimatedPenaltySavingsEur:
-              cloudParsed?.cureCard?.estimatedPenaltySavingsEur ??
-              localCards.cureCard.estimatedPenaltySavingsEur,
+            recommendedActionTitle: ensureString(
+              cloudParsed?.cureCard?.recommendedActionTitle,
+              localCards.cureCard.recommendedActionTitle
+            ),
+            operationalSteps: ensureStringArray(
+              cloudParsed?.cureCard?.operationalSteps,
+              localCards.cureCard.operationalSteps
+            ),
+            swiftCommandSnippet: ensureString(
+              cloudParsed?.cureCard?.swiftCommandSnippet,
+              localCards.cureCard.swiftCommandSnippet
+            ),
+            estimatedPenaltySavingsEur: ensureNumber(
+              cloudParsed?.cureCard?.estimatedPenaltySavingsEur,
+              localCards.cureCard.estimatedPenaltySavingsEur
+            ),
           },
           escalateCard: {
             ...localCards.escalateCard,
             requiresCloudEscalation: true,
-            counterpartyNoticeSubject:
-              cloudParsed?.escalateCard?.counterpartyNoticeSubject ||
-              localCards.escalateCard.counterpartyNoticeSubject,
-            bilateralSettlementNotice:
-              cloudParsed?.escalateCard?.bilateralSettlementNotice ||
-              localCards.escalateCard.bilateralSettlementNotice,
-            multiLegResolutionPlan:
-              cloudParsed?.escalateCard?.multiLegResolutionPlan?.length > 0
-                ? cloudParsed.escalateCard.multiLegResolutionPlan
-                : localCards.escalateCard.multiLegResolutionPlan,
-            regulatoryCitation:
-              cloudParsed?.escalateCard?.regulatoryCitation ||
-              localCards.escalateCard.regulatoryCitation,
+            counterpartyNoticeSubject: ensureString(
+              cloudParsed?.escalateCard?.counterpartyNoticeSubject,
+              localCards.escalateCard.counterpartyNoticeSubject
+            ),
+            bilateralSettlementNotice: ensureString(
+              cloudParsed?.escalateCard?.bilateralSettlementNotice,
+              localCards.escalateCard.bilateralSettlementNotice
+            ),
+            multiLegResolutionPlan: ensureStringArray(
+              cloudParsed?.escalateCard?.multiLegResolutionPlan,
+              localCards.escalateCard.multiLegResolutionPlan
+            ),
+            regulatoryCitation: ensureString(
+              cloudParsed?.escalateCard?.regulatoryCitation,
+              localCards.escalateCard.regulatoryCitation
+            ),
           },
           quadrant,
           telemetry: {
@@ -955,7 +1069,10 @@ export async function routeExceptionTriage(
             latencyMs: totalLatencyMs,
             piiScrubbed: true,
             schemaHealed: Boolean(healedException.schemaHealed),
-            healedFields: healedException.healedFieldsLog ?? [],
+            healedFields: ensureStringArray(
+              healedException.healedFieldsLog,
+              []
+            ),
             redactedPayload,
             tokensSavedLocally: 0,
             modelUsed: data.modelUsed || 'gemini-4-hydrogen (Server Proxy)',
@@ -964,6 +1081,7 @@ export async function routeExceptionTriage(
           },
         },
       };
+      }
     }
   } catch {
     // Offline resilience

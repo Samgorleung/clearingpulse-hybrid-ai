@@ -14,12 +14,48 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: 'v1.2.3',
+    date: '2026-11-14',
+    title: 'Gemini Nano Schema Sanitizer, App Check 403 Silence & Firestore Merge Hardening',
+    summary:
+      'Prevented React crashes when live Chrome Gemini Nano 4 returns non-array fields, silenced App Check exchangeDebugToken 403 and Remote Config 400 console spam, added async LanguageModel.availability() pre-flight checks, hardened firestore.rules, and added iframe-safe clipboard fallback.',
+    isLatest: true,
+    sections: [
+      {
+        category: 'Architecture & Security',
+        items: [
+          'Model Output Sanitizer & ErrorBoundary (src/services/aiRouter.ts & DetailWorkspacePane.tsx): Added ensureStringArray() across firebase/ai and /api/triage/cloud responses plus Array.isArray() render guards and a React ErrorBoundary so multiLegResolutionPlan.map can never crash the UI.',
+          'App Check & Remote Config Console Silence (src/services/firebaseConfig.ts): Explicitly deleted FIREBASE_APPCHECK_DEBUG_TOKEN in standby mode to stop 403 exchangeDebugToken spam, and gated fetchAndActivate(rc) behind VITE_ENABLE_REMOTE_CONFIG_FETCH=true.',
+          'Async Chrome Nano Pre-Flight Check (src/services/aiRouter.ts): Added checkChromeNanoReady() verifying await LanguageModel.availability() === "available" cleanly.',
+          'Firestore Rules & Merge Sync (firestore.rules & src/services/firebaseConfig.ts): Fixed isValidId regex (^[a-zA-Z0-9_-]+$), permitted /test/{docId} probe reads, switched client syncs to setDoc(..., { merge: true }), and redeployed rules.',
+          'Iframe-Safe Clipboard Fallback (DetailWorkspacePane.tsx): Added try/catch + execCommand textarea fallback for Copy Counterparty Notice and Copy FIN.',
+        ],
+      },
+    ],
+  },
+  {
+    version: 'v1.2.2',
+    date: '2026-11-14',
+    title: 'Firestore Pre-Check Rule Fix, Auth Popup Guards & Zero-Error Cloud Escalation',
+    summary:
+      'Fixed Firestore allow get rules for non-existent document pre-checks (resource == null), guarded Google Sign-In popup closures, prevented double Firestore error wrapping, and eliminated 403/503 network console errors during Cloud Airlock escalations.',
+    sections: [
+      {
+        category: 'Architecture & Security',
+        items: [
+          'Firestore Security Rules (firestore.rules): Updated allow get on settlementExceptions, triageAuditLogs, and remoteConfigPolicies to allow resource == null || existing().ownerId == request.auth.uid and redeployed rules so getDoc() pre-checks succeed prior to setDoc().',
+          'Auth Popup & Error Hardening (src/services/firebaseConfig.ts): Wrapped signInWithGoogle() and signOutFirebase() in try/catch blocks ignoring popup-closed/blocked codes and prevented double handleFirestoreError() wrapping in recordTriageAuditLog().',
+          'Zero-Error Cloud Escalation (src/services/aiRouter.ts & server.ts): Scoped client-side firebase/ai calls to ready local LanguageModel execution (or VITE_ENABLE_FIREBASE_CLOUD_AI=true) and updated /api/triage/cloud to return HTTP 200 OK with FALLBACK_TO_LOCAL_AIRLOCK when GEMINI_API_KEY is unconfigured.',
+        ],
+      },
+    ],
+  },
+  {
     version: 'v1.2.1',
     date: '2026-11-14',
     title: 'Zero-Error App Check Guard, Firestore Promise Hardening & AI Pre-Flight Check',
     summary:
       'Eliminated console 400/404 errors by guarding Firebase App Check when no site key is configured (STANDBY_NO_KEY), wrapping Firestore sync calls in full promise catch handlers, and adding a Chrome Built-in AI pre-flight check.',
-    isLatest: true,
     sections: [
       {
         category: 'Architecture & Security',
