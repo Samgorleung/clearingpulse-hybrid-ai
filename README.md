@@ -60,8 +60,9 @@ To test native on-device Chrome Built-in AI weights alongside ClearingPulse:
 
 ---
 
-## 5. Local Setup Instructions
+## 5. Local Setup & Judge Testing Instructions (Web + Chrome Extension)
 
+### Option A — Full-Stack Web Workstation (`http://localhost:3000`)
 ```bash
 # 1. Install dependencies
 npm install
@@ -71,10 +72,19 @@ export GEMINI_API_KEY="your_gemini_api_key"
 
 # 3. Start full-stack Express + Vite workstation on port 3000
 npm run dev
-
-# 4. Type-check and build production bundle
-npm run lint
-npm run build
 ```
+Open `http://localhost:3000` to inspect the **Executive Web Workstation** (12-column Master-Detail 2x2 CSDR Cut-Off Matrix) or switch to the **380px Side-Panel** dual-surface preview.
 
-Open `http://localhost:3000` to access both the **Executive Web Workstation** (12-column Master-Detail 2x2 CSDR Cut-Off Matrix) and the **380px Chrome Extension Side-Panel** split preview.
+### Option B — Unpacked Chrome Extension Side-Panel (`chrome://extensions`)
+ClearingPulse ships with Manifest V3 packaging (`public/manifest.json` & `public/background.js`) and auto-detects Chrome Side-Panel mode (`?surface=sidepanel` or viewport `<= 420px`):
+
+1. **Build the unpacked extension bundle**:
+   ```bash
+   npm run build
+   ```
+   This compiles the React app and copies `manifest.json` + `background.js` into `dist/`.
+2. **Load unpacked into Chrome**:
+   Open `chrome://extensions`, toggle **Developer mode** ON, click **Load unpacked**, and select the generated `dist/` folder.
+3. **Launch the 380px Side-Panel**:
+   Click the **ClearingPulse — Hybrid AI Settlement Triage** icon in the Chrome toolbar to open the side-panel directly alongside any live browser tab.
+

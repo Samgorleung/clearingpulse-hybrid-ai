@@ -42,7 +42,17 @@ export default function App() {
   const [exceptions, setExceptions] = useState<TradeException[]>(INITIAL_TRADE_EXCEPTIONS);
   const [selectedId, setSelectedId] = useState<string>(INITIAL_TRADE_EXCEPTIONS[0].id);
   const [routingMode, setRoutingMode] = useState<RoutingMode>('PREFER_ON_DEVICE');
-  const [surfaceView, setSurfaceView] = useState<SurfaceViewMode>('EXECUTIVE_WEB');
+  const [surfaceView, setSurfaceView] = useState<SurfaceViewMode>(() => {
+    if (typeof window !== 'undefined') {
+      if (
+        window.location.search.includes('surface=sidepanel') ||
+        window.innerWidth <= 420
+      ) {
+        return 'EXTENSION_SIDE_PANEL';
+      }
+    }
+    return 'EXECUTIVE_WEB';
+  });
   const [remoteConfig, setRemoteConfig] = useState<RemoteConfigParams>(() => {
     const defaults = readFirebaseRemoteConfigDefaults();
     const saved = loadLocalRemoteConfigPolicy();

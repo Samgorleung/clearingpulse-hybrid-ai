@@ -14,12 +14,29 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: 'v1.2.4',
+    date: '2026-11-14',
+    title: 'Manifest V3 Chrome Extension Side-Panel Packaging',
+    summary:
+      'Added full Manifest V3 Chrome Extension Side-Panel packaging (public/manifest.json & public/background.js) plus automatic ?surface=sidepanel and <= 420px viewport detection so dist/ loads directly via chrome://extensions.',
+    isLatest: true,
+    sections: [
+      {
+        category: 'New Features',
+        items: [
+          'Manifest V3 Extension Bundle (public/manifest.json & public/background.js): Configured sidePanel, storage, and activeTab permissions with index.html?surface=sidepanel and openPanelOnActionClick: true on extension install.',
+          'Auto-Detect Side-Panel Surface (src/App.tsx & ExtensionSidePanelPreview.tsx): Defaults surfaceView to EXTENSION_SIDE_PANEL when ?surface=sidepanel is detected or window.innerWidth <= 420, complete with an inline compact exception switcher.',
+          'Judge Testing Documentation (README.md): Added 3-step Web Workstation and unpacked Chrome Extension loading steps (npm run build -> chrome://extensions -> Load unpacked dist/).',
+        ],
+      },
+    ],
+  },
+  {
     version: 'v1.2.3',
     date: '2026-11-14',
     title: 'Gemini Nano Schema Sanitizer, App Check 403 Silence & Firestore Merge Hardening',
     summary:
       'Prevented React crashes when live Chrome Gemini Nano 4 returns non-array fields, silenced App Check exchangeDebugToken 403 and Remote Config 400 console spam, added async LanguageModel.availability() pre-flight checks, hardened firestore.rules, and added iframe-safe clipboard fallback.',
-    isLatest: true,
     sections: [
       {
         category: 'Architecture & Security',

@@ -4,6 +4,13 @@ All notable changes to **ClearingPulse** (Hybrid AI Post-Trade Exception & Settl
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.4] - 2026-11-14
+
+### Added
+- **Manifest V3 Chrome Extension Side-Panel Packaging (`public/manifest.json` & `public/background.js`)**: Configured MV3 `sidePanel`, `storage`, and `activeTab` permissions with `side_panel.default_path: "index.html?surface=sidepanel"` and an `onInstalled` background service worker (`chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })`) so `npm run build` produces a ready-to-load unpacked extension in `dist/`.
+- **Automatic Side-Panel Surface Detection (`src/App.tsx` & `src/components/ExtensionSidePanelPreview.tsx`)**: Automatically switches `surfaceView` to `'EXTENSION_SIDE_PANEL'` on load when `?surface=sidepanel` is present or `window.innerWidth <= 420`, adapting the layout with an inline trade switcher inside the 380px panel.
+- **Hackathon Judge Testing Guide (`README.md`)**: Documented 3-step instructions for testing both the Web Workstation (`npm run dev`) and the unpacked Chrome Extension (`npm run build` -> `chrome://extensions` -> Load unpacked `dist/`).
+
 ## [1.2.3] - 2026-11-14
 
 ### Fixed

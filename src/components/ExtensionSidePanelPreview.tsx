@@ -23,24 +23,38 @@ export const ExtensionSidePanelPreview: React.FC<ExtensionSidePanelPreviewProps>
     selectedException.status === 'CURE_STAGED' ||
     selectedException.status === 'RESOLVED';
 
+  const isStandaloneSidePanel =
+    typeof window !== 'undefined' &&
+    (window.location.search.includes('surface=sidepanel') ||
+      window.innerWidth <= 420);
+
   return (
-    <div className="mx-auto max-w-[1440px] px-6 py-6">
-      <div className="mb-4 flex items-center justify-between border-b border-slate-800 pb-3">
-        <div>
-          <h2 className="text-base font-semibold text-slate-100">
-            Dual-Surface Hackathon Preview: Host Custodian Terminal + 380px Chrome Extension Side-Panel
-          </h2>
-          <p className="text-xs text-slate-400">
-            Click any settlement exception row in the simulated Euroclear / T2S Web Portal on the left to watch the 380px Chrome Extension Side-Panel run zero-egress On-Device Gemini Nano 4 triage in real time.
-          </p>
+    <div
+      className={
+        isStandaloneSidePanel
+          ? 'mx-auto w-full max-w-[420px] px-2.5 py-3'
+          : 'mx-auto max-w-[1440px] px-6 py-6'
+      }
+    >
+      {!isStandaloneSidePanel && (
+        <div className="mb-4 flex items-center justify-between border-b border-slate-800 pb-3">
+          <div>
+            <h2 className="text-base font-semibold text-slate-100">
+              Dual-Surface Hackathon Preview: Host Custodian Terminal + 380px Chrome Extension Side-Panel
+            </h2>
+            <p className="text-xs text-slate-400">
+              Click any settlement exception row in the simulated Euroclear / T2S Web Portal on the left to watch the 380px Chrome Extension Side-Panel run zero-egress On-Device Gemini Nano 4 triage in real time.
+            </p>
+          </div>
+          <span className="font-mono text-xs text-emerald-400">
+            Chrome sidePanel API · 380px Fixed Viewport
+          </span>
         </div>
-        <span className="font-mono text-xs text-emerald-400">
-          Chrome sidePanel API · 380px Fixed Viewport
-        </span>
-      </div>
+      )}
 
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-        {/* LEFT: Simulated Legacy Custodian Portal (Host Browser Tab) */}
+        {/* LEFT: Simulated Legacy Custodian Portal (Host Browser Tab - Desktop Preview Only) */}
+        {!isStandaloneSidePanel && (
         <div className="flex-1 rounded-xl border border-slate-800 bg-slate-900/50 p-5">
           <div className="flex items-center justify-between border-b border-slate-800 pb-3">
             <div>
@@ -130,6 +144,7 @@ export const ExtensionSidePanelPreview: React.FC<ExtensionSidePanelPreviewProps>
             </pre>
           </div>
         </div>
+        )}
 
         {/* RIGHT: 380px Fixed Chrome Extension Side-Panel */}
         <aside
@@ -152,6 +167,28 @@ export const ExtensionSidePanelPreview: React.FC<ExtensionSidePanelPreviewProps>
               380px
             </span>
           </div>
+
+          {isStandaloneSidePanel && (
+            <div className="border-b border-slate-800 bg-slate-900/60 px-3 py-2 flex items-center gap-1.5 overflow-x-auto">
+              {exceptions.map((exc) => {
+                const selected = exc.id === selectedException.id;
+                return (
+                  <button
+                    key={exc.id}
+                    type="button"
+                    onClick={() => onSelectException(exc)}
+                    className={`rounded px-2 py-1 text-[10px] font-mono whitespace-nowrap shrink-0 border transition-colors ${
+                      selected
+                        ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300 font-semibold'
+                        : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {exc.ticker} · {exc.isoFailCode}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {triageResult ? (
             <div className="p-4 space-y-3.5 text-xs">
