@@ -311,6 +311,30 @@ export const WorkstationHeader: React.FC<WorkstationHeaderProps> = ({
                         : `Local (${firebaseStatus.projectId || 'Ready'})`}
                     </span>
                   </div>
+                  <div className="flex items-center justify-between text-[10px] text-slate-400">
+                    <span>
+                      App Check:{' '}
+                      <strong
+                        className={
+                          firebaseStatus.appCheckStatus === 'ACTIVE'
+                            ? 'text-emerald-400'
+                            : 'text-slate-300'
+                        }
+                      >
+                        {firebaseStatus.appCheckStatus === 'ACTIVE'
+                          ? 'ACTIVE'
+                          : firebaseStatus.appCheckStatus === 'STANDBY_NO_KEY'
+                          ? 'STANDBY_NO_KEY'
+                          : 'ERROR'}
+                      </strong>
+                    </span>
+                    <span>
+                      Remote Config:{' '}
+                      <strong className={firebaseStatus.remoteConfigReady ? 'text-emerald-400' : 'text-slate-300'}>
+                        {firebaseStatus.remoteConfigReady ? 'Active' : 'Local'}
+                      </strong>
+                    </span>
+                  </div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate text-slate-400">
                       {firebaseStatus.userEmail

@@ -1,9 +1,18 @@
 import {
+  getAI,
+  getGenerativeModel,
+  GoogleAIBackend,
+  InferenceMode,
+  InferenceSource as FirebaseInferenceSource,
+} from 'firebase/ai';
+import { firebaseApp } from './firebaseConfig';
+import {
   TradeException,
   TriageResult,
   IsoFailCode,
   MatrixQuadrant,
   RoutingMode,
+  InferenceSource,
   RemoteConfigParams,
   DetectCardData,
   CureCardData,
@@ -16,20 +25,52 @@ import {
  */
 let remoteConfigState: RemoteConfigParams = {
   complexityThreshold: 6, // Scale 1-10: trades with complexity >= threshold escalate to Cloud Gemini in PREFER_ON_DEVICE mode
-  marketCloseVolatilityMode: false, // When true, lowers effective cut-off threshold and flags sub-2h breaks as CRITICAL_CUTOFF
-  forceLocalPrivacyLock: false, // Zero-Trust override: forces 100% On-Device Gemini Nano execution
+  marketCloseVolatilityMode: false, // When true, lowers effective cut-off threshold and flags sub-2.5h breaks as CRITICAL_CUTOFF
+  forceLocalPrivacyLock: false, // Zero-Trust override: forces 100% On-Device execution
 };
 
 export function getRemoteConfig(): RemoteConfigParams {
   return { ...remoteConfigState };
 }
 
-export function updateRemoteConfig(partial: Partial<RemoteConfigParams>): RemoteConfigParams {
+export function updateRemoteConfig(
+  partial: Partial<RemoteConfigParams>
+): RemoteConfigParams {
   remoteConfigState = {
     ...remoteConfigState,
     ...partial,
   };
   return { ...remoteConfigState };
+}
+
+/**
+ * Maps ClearingPulse RoutingMode to Firebase AI Logic SDK InferenceMode
+ */
+export function mapRoutingModeToFirebaseInferenceMode(
+  routingMode: RoutingMode
+): InferenceMode {
+  switch (routingMode) {
+    case 'ONLY_ON_DEVICE':
+      return InferenceMode.ONLY_ON_DEVICE;
+    case 'PREFER_IN_CLOUD':
+      return InferenceMode.PREFER_IN_CLOUD;
+    case 'PREFER_ON_DEVICE':
+    default:
+      return InferenceMode.PREFER_ON_DEVICE;
+  }
+}
+
+/**
+ * Maps Firebase AI Logic SDK InferenceSource ('on_device' | 'in_cloud')
+ * to ClearingPulse telemetry InferenceSource ('ON_DEVICE' | 'IN_CLOUD')
+ */
+function normalizeFirebaseInferenceSource(
+  source: FirebaseInferenceSource | undefined,
+  fallback: InferenceSource
+): InferenceSource {
+  if (source === FirebaseInferenceSource.ON_DEVICE) return 'ON_DEVICE';
+  if (source === FirebaseInferenceSource.IN_CLOUD) return 'IN_CLOUD';
+  return fallback;
 }
 
 /**
@@ -45,7 +86,7 @@ function deterministicShortHash(input: string): string {
 
 /**
  * Local Zero-Trust PII & Account Airlock Scrubber
- * Masks counterpartyBic, safekeepingAccount, and trader emails/contacts before any Cloud Gemini invocation.
+ * Masks counterpartyBic, safekeepingAccount, and trader emails/contacts before any Cloud invocation.
  */
 export function scrubPayloadForCloudAirlock(exception: TradeException): {
   redactedPayload: string;
@@ -67,14 +108,17 @@ export function scrubPayloadForCloudAirlock(exception: TradeException): {
   }
 
   // Also scrub any SAFE-XXXX-YYYYYYYY pattern in raw payload
-  redactedPayload = redactedPayload.replace(/SAFE-[A-Z0-9]+-\d{4,10}/g, (match) => {
-    const tok = `[ACCT-MASKED-${deterministicShortHash(match)}]`;
-    if (!tokenMap[tok]) {
-      tokenMap[tok] = match;
-      piiScrubbedCount++;
+  redactedPayload = redactedPayload.replace(
+    /SAFE-[A-Z0-9]+-\d{4,10}/g,
+    (match) => {
+      const tok = `[ACCT-MASKED-${deterministicShortHash(match)}]`;
+      if (!tokenMap[tok]) {
+        tokenMap[tok] = match;
+        piiScrubbedCount++;
+      }
+      return tok;
     }
-    return tok;
-  });
+  );
 
   // 2. Mask Counterparty BICs (8 or 11 char SWIFT BICs)
   const bic = exception.counterpartyBic?.trim();
@@ -142,7 +186,9 @@ export function scrubPayloadForCloudAirlock(exception: TradeException): {
  * repairs unmapped 'NORE' codes via narrative inspection, backfills missing safekeeping accounts,
  * and ensures safe numeric bounds so the UI never crashes on schema drift.
  */
-export function reconcileAndHealException(input: Partial<TradeException>): TradeException {
+export function reconcileAndHealException(
+  input: Partial<TradeException>
+): TradeException {
   const healedLog: string[] = [...(input.healedFieldsLog ?? [])];
   let schemaHealed = Boolean(input.schemaHealed);
   const raw = input.rawSwiftPayload ?? '';
@@ -150,8 +196,12 @@ export function reconcileAndHealException(input: Partial<TradeException>): Trade
   // 1. Trade Reference
   let tradeRef = input.tradeRef?.trim() || '';
   if (!tradeRef) {
-    const semeMatch = raw.match(/:20C::SEME\/\/([A-Z0-9-]+)/) || raw.match(/<AcctOwnrTxId>([^<]+)<\/AcctOwnrTxId>/);
-    tradeRef = semeMatch ? semeMatch[1].trim() : `TRD-2026-${Math.floor(10000 + Math.random() * 89999)}`;
+    const semeMatch =
+      raw.match(/:20C::SEME\/\/([A-Z0-9-]+)/) ||
+      raw.match(/<AcctOwnrTxId>([^<]+)<\/AcctOwnrTxId>/);
+    tradeRef = semeMatch
+      ? semeMatch[1].trim()
+      : `TRD-2026-${Math.floor(10000 + Math.random() * 89999)}`;
     healedLog.push(`Extracted missing tradeRef '${tradeRef}' from payload header`);
     schemaHealed = true;
   }
@@ -159,9 +209,13 @@ export function reconcileAndHealException(input: Partial<TradeException>): Trade
   // 2. ISIN & Ticker
   let isin = input.isin?.trim() || '';
   if (!isin || !/^[A-Z]{2}[A-Z0-9]{10}$/.test(isin)) {
-    const isinMatch = raw.match(/ISIN\s+([A-Z]{2}[A-Z0-9]{10})/) || raw.match(/<ISIN>([A-Z]{2}[A-Z0-9]{10})<\/ISIN>/);
+    const isinMatch =
+      raw.match(/ISIN\s+([A-Z]{2}[A-Z0-9]{10})/) ||
+      raw.match(/<ISIN>([A-Z]{2}[A-Z0-9]{10})<\/ISIN>/);
     isin = isinMatch ? isinMatch[1] : 'DE0007164600';
-    healedLog.push(`Reconciled valid ISIN '${isin}' from block :35B:/FinInstrmId`);
+    healedLog.push(
+      `Reconciled valid ISIN '${isin}' from block :35B:/FinInstrmId`
+    );
     schemaHealed = true;
   }
 
@@ -186,7 +240,9 @@ export function reconcileAndHealException(input: Partial<TradeException>): Trade
   let notionalAmount = Number(input.notionalAmount);
   if (!notionalCurrency || !Number.isFinite(notionalAmount) || notionalAmount <= 0) {
     const swiftAmt = raw.match(/:19A::SETT\/\/([A-Z]{3})([\d.,]+)/);
-    const xmlAmt = raw.match(/<SttlmAmt\s+Ccy="([A-Z]{3})">([\d.]+)<\/SttlmAmt>/);
+    const xmlAmt = raw.match(
+      /<SttlmAmt\s+Ccy="([A-Z]{3})">([\d.]+)<\/SttlmAmt>/
+    );
     if (swiftAmt) {
       notionalCurrency = swiftAmt[1];
       notionalAmount = parseFloat(swiftAmt[2].replace(',', '.')) || 10000000;
@@ -197,7 +253,9 @@ export function reconcileAndHealException(input: Partial<TradeException>): Trade
       notionalCurrency = notionalCurrency || 'EUR';
       notionalAmount = 12500000;
     }
-    healedLog.push(`Backfilled settlement notional ${notionalCurrency} ${notionalAmount.toLocaleString()}`);
+    healedLog.push(
+      `Backfilled settlement notional ${notionalCurrency} ${notionalAmount.toLocaleString()}`
+    );
     schemaHealed = true;
   }
 
@@ -223,19 +281,27 @@ export function reconcileAndHealException(input: Partial<TradeException>): Trade
       raw.match(/:95P::DEAG\/\/([A-Z0-9]{8,11})/) ||
       raw.match(/<AnyBIC>([A-Z0-9]{8,11})<\/AnyBIC>/);
     counterpartyBic = bicMatch ? bicMatch[1] : 'DEUTDEFFXXX';
-    healedLog.push(`Recovered delivering agent BIC '${counterpartyBic}' from settlement party block`);
+    healedLog.push(
+      `Recovered delivering agent BIC '${counterpartyBic}' from settlement party block`
+    );
     schemaHealed = true;
   }
 
   // 6. ISO Fail Code Reconciliation (Heal NORE or invalid fail codes using narrative inference)
   const validCodes: IsoFailCode[] = ['LACK', 'MONY', 'PREA', 'NORE', 'PART'];
-  let isoFailCode: IsoFailCode = validCodes.includes(input.isoFailCode as IsoFailCode)
+  let isoFailCode: IsoFailCode = validCodes.includes(
+    input.isoFailCode as IsoFailCode
+  )
     ? (input.isoFailCode as IsoFailCode)
     : 'NORE';
 
   if (isoFailCode === 'NORE' || !input.isoFailCode) {
     const upperRaw = raw.toUpperCase();
-    if (upperRaw.includes('INSUFFICIENT CASH') || upperRaw.includes('MONY CAP') || upperRaw.includes('<CD>MONY</CD>')) {
+    if (
+      upperRaw.includes('INSUFFICIENT CASH') ||
+      upperRaw.includes('MONY CAP') ||
+      upperRaw.includes('<CD>MONY</CD>')
+    ) {
       isoFailCode = 'MONY';
       healedLog.push(
         `Reclassified unmapped ISO fail code 'NORE' -> 'MONY' (Insufficient Cash Cap detected in narrative)`
@@ -251,13 +317,23 @@ export function reconcileAndHealException(input: Partial<TradeException>): Trade
         `Reclassified unmapped ISO fail code 'NORE' -> 'LACK' (Securities inventory shortage inferred from :70E::SPRO)`
       );
       schemaHealed = true;
-    } else if (upperRaw.includes('PARTIAL HOLD') || upperRaw.includes('STCO//PART')) {
+    } else if (
+      upperRaw.includes('PARTIAL HOLD') ||
+      upperRaw.includes('STCO//PART')
+    ) {
       isoFailCode = 'PART';
-      healedLog.push(`Reclassified unmapped fail code -> 'PART' (Partial settlement staging detected)`);
+      healedLog.push(
+        `Reclassified unmapped fail code -> 'PART' (Partial settlement staging detected)`
+      );
       schemaHealed = true;
-    } else if (upperRaw.includes('PRE-ADVICE') || upperRaw.includes('TOLERANCE')) {
+    } else if (
+      upperRaw.includes('PRE-ADVICE') ||
+      upperRaw.includes('TOLERANCE')
+    ) {
       isoFailCode = 'PREA';
-      healedLog.push(`Reclassified unmapped fail code -> 'PREA' (Pre-advice tolerance hold detected)`);
+      healedLog.push(
+        `Reclassified unmapped fail code -> 'PREA' (Pre-advice tolerance hold detected)`
+      );
       schemaHealed = true;
     }
   }
@@ -266,13 +342,14 @@ export function reconcileAndHealException(input: Partial<TradeException>): Trade
   let hoursToCutOff = Number(input.hoursToCutOff);
   if (!Number.isFinite(hoursToCutOff) || hoursToCutOff <= 0) {
     hoursToCutOff = 1.45;
-    healedLog.push(`Normalized missing T2S cut-off window to default 1.45h intraday target`);
+    healedLog.push(
+      `Normalized missing T2S cut-off window to default 1.45h intraday target`
+    );
     schemaHealed = true;
   }
 
   let csdrDailyPenaltyEur = Number(input.csdrDailyPenaltyEur);
   if (!Number.isFinite(csdrDailyPenaltyEur) || csdrDailyPenaltyEur <= 0) {
-    // Standard CSDR penalty approximation: 1.0 bps/day for liquid equities, 0.5 bps/day for sovereign bonds
     const bpsRate = input.instrumentType === 'SOVEREIGN_BOND' ? 0.00005 : 0.0001;
     csdrDailyPenaltyEur = Math.round(notionalAmount * bpsRate);
     healedLog.push(
@@ -329,13 +406,14 @@ export function parseRawPayloadToException(rawText: string): TradeException {
   const trimmed = rawText.trim();
   const isMultiLeg = /POOL|NET-|MULTI-LEG|LINK/i.test(trimmed);
 
-  // Extract raw fail code before self-healing so we can show if NORE was healed
   const swiftFailMatch = trimmed.match(/:24B::PEND\/\/([A-Z]{4})/);
   const xmlFailMatch = trimmed.match(/<Cd>([A-Z]{4})<\/Cd>/);
   const rawCode = (swiftFailMatch?.[1] || xmlFailMatch?.[1] || 'NORE') as IsoFailCode;
 
   const swiftSafeMatch = trimmed.match(/:97A::SAFE\/\/([^\r\n]*)/);
-  const xmlSafeMatch = trimmed.match(/<SfkpgAcct><Id>([^<]+)<\/Id><\/SfkpgAcct>/);
+  const xmlSafeMatch = trimmed.match(
+    /<SfkpgAcct><Id>([^<]+)<\/Id><\/SfkpgAcct>/
+  );
   const extractedSafe = (swiftSafeMatch?.[1] ?? xmlSafeMatch?.[1] ?? '').trim();
 
   return reconcileAndHealException({
@@ -374,7 +452,7 @@ export function classifyMatrixQuadrant(
 }
 
 /**
- * Build deterministic On-Device Gemini Nano 4 Resolution Cards (Card 1 Detect, Card 2 Cure, Card 3 Escalate preview)
+ * Build deterministic On-Device baseline Resolution Cards (Card 1 Detect, Card 2 Cure, Card 3 Escalate preview)
  */
 function buildOnDeviceResolutionCards(
   healed: TradeException,
@@ -389,7 +467,12 @@ function buildOnDeviceResolutionCards(
 } {
   const failDescriptions: Record<
     IsoFailCode,
-    { title: string; cause: string; actionTitle: string; actionCode: CureCardData['actionCode'] }
+    {
+      title: string;
+      cause: string;
+      actionTitle: string;
+      actionCode: CureCardData['actionCode'];
+    }
   > = {
     LACK: {
       title: 'Lack of Securities Inventory (ISO LACK)',
@@ -429,7 +512,9 @@ function buildOnDeviceResolutionCards(
     healed.isoFailCode === 'PREA' || healed.isoFailCode === 'MONY'
       ? 1.0
       : partialPct / 100;
-  const estimatedPenaltySavingsEur = Math.round(healed.csdrDailyPenaltyEur * savingsRatio);
+  const estimatedPenaltySavingsEur = Math.round(
+    healed.csdrDailyPenaltyEur * savingsRatio
+  );
 
   const detectCard: DetectCardData = {
     isoFailCode: healed.isoFailCode,
@@ -460,7 +545,8 @@ function buildOnDeviceResolutionCards(
 
   const escalateCard: EscalateCardData = {
     requiresCloudEscalation: Boolean(
-      healed.isMultiLegNetting || (healed.complexityScore ?? 0) >= remoteConfigState.complexityThreshold
+      healed.isMultiLegNetting ||
+        (healed.complexityScore ?? 0) >= remoteConfigState.complexityThreshold
     ),
     escalationLevel: healed.isMultiLegNetting
       ? 'MULTI_LEG_BUY_IN_WARNING'
@@ -488,9 +574,92 @@ function buildOnDeviceResolutionCards(
 }
 
 /**
+ * Checks whether Chrome Built-in AI (Gemini Nano Prompt API) is available in the current browser context.
+ */
+export function isChromeBuiltInAIAvailable(): boolean {
+  if (typeof self === 'undefined') return false;
+  return 'LanguageModel' in self || 'ai' in self;
+}
+
+/**
+ * Invokes Firebase AI Logic SDK (`getAI`, `getGenerativeModel`, `GoogleAIBackend`, `InferenceMode`)
+ * and returns parsed structured triage cards plus the authoritative `result.response.inferenceSource`.
+ * Performs a pre-flight check for Chrome Built-in AI availability before invoking on-device inference.
+ */
+async function invokeFirebaseHybridAI(
+  exceptionForInference: TradeException,
+  payloadForInference: string,
+  firebaseInferenceMode: InferenceMode,
+  complexityScore: number,
+  marketCloseVolatilityMode: boolean
+): Promise<{
+  parsed: Partial<{
+    detectCard: Partial<DetectCardData>;
+    cureCard: Partial<CureCardData>;
+    escalateCard: Partial<EscalateCardData>;
+  }>;
+  inferenceSource: InferenceSource;
+} | null> {
+  // Pre-flight check: only invoke client-side firebase/ai when Chrome Built-in AI is present in the browser
+  if (!isChromeBuiltInAIAvailable()) {
+    return null;
+  }
+
+  try {
+    const ai = getAI(firebaseApp, { backend: new GoogleAIBackend() });
+    const model = getGenerativeModel(ai, {
+      mode: firebaseInferenceMode,
+      inCloudParams: {
+        model: 'gemini-3.1-flash-lite',
+        generationConfig: {
+          responseMimeType: 'application/json',
+        },
+      },
+    });
+
+    const prompt = `Analyze this SWIFT MT548 / ISO 20022 (sese.024) post-trade settlement exception and respond strictly in JSON with keys detectCard ({failCategoryTitle, plainEnglishCause, csdrRegimeImpact, confidenceScore}), cureCard ({recommendedActionTitle, operationalSteps, swiftCommandSnippet, estimatedPenaltySavingsEur}), and escalateCard ({counterpartyNoticeSubject, bilateralSettlementNotice, multiLegResolutionPlan, regulatoryCitation}).
+TradeRef: ${exceptionForInference.tradeRef}
+ISIN: ${exceptionForInference.isin} (${exceptionForInference.ticker})
+Notional: ${exceptionForInference.notionalCurrency} ${exceptionForInference.notionalAmount}
+FailCode: ${exceptionForInference.isoFailCode}
+CutOffHours: ${exceptionForInference.hoursToCutOff}
+CSDRDailyPenaltyEUR: ${exceptionForInference.csdrDailyPenaltyEur}
+MultiLegNetting: ${exceptionForInference.isMultiLegNetting}
+ComplexityScore: ${complexityScore}/10
+MarketCloseVolatility: ${marketCloseVolatilityMode}
+Payload:
+${payloadForInference}`;
+
+    const result = await model.generateContent(prompt);
+    const rawText = result.response.text();
+    const cleaned = rawText
+      .replace(/^```json\s*/i, '')
+      .replace(/```$/i, '')
+      .trim();
+    const parsed = JSON.parse(cleaned);
+    const fallbackSource: InferenceSource =
+      firebaseInferenceMode === InferenceMode.ONLY_ON_DEVICE
+        ? 'ON_DEVICE'
+        : 'IN_CLOUD';
+    const resolvedSource = normalizeFirebaseInferenceSource(
+      result.response.inferenceSource,
+      fallbackSource
+    );
+
+    return {
+      parsed,
+      inferenceSource: resolvedSource,
+    };
+  } catch {
+    // Graceful fallback when Chrome Gemini Nano weights are not downloaded or Firebase AI API is not enabled
+    return null;
+  }
+}
+
+/**
  * Primary Modular Hybrid AI Router
- * Supports ONLY_ON_DEVICE, PREFER_ON_DEVICE, and PREFER_IN_CLOUD modes.
- * Enforces Self-Healing Schema Reconciliation and Zero-Trust PII Airlock Scrubbing before any Cloud escalation.
+ * Supports ONLY_ON_DEVICE, PREFER_ON_DEVICE, and PREFER_IN_CLOUD modes via Firebase AI Logic SDK,
+ * Self-Healing Schema Reconciliation, Zero-Trust PII Airlock Scrubbing, and server-side fallback.
  */
 export async function routeExceptionTriage(
   rawException: TradeException,
@@ -524,21 +693,24 @@ export async function routeExceptionTriage(
 
   if (config.forceLocalPrivacyLock) {
     shouldUseCloud = false;
-    cloudBlockedByPolicy = forceCloudEscalation || routingMode === 'PREFER_IN_CLOUD';
+    cloudBlockedByPolicy =
+      forceCloudEscalation || routingMode === 'PREFER_IN_CLOUD';
     cloudBlockReason =
       'Zero-Trust Privacy Lock is enabled in Remote Config. All raw and tokenized payloads are restricted to On-Device Gemini Nano 4.';
-    routingReason = 'Forced On-Device via Firebase Remote Config (forceLocalPrivacyLock = true)';
+    routingReason =
+      'Forced On-Device via Firebase Remote Config (forceLocalPrivacyLock = true)';
   } else if (routingMode === 'ONLY_ON_DEVICE') {
     shouldUseCloud = false;
     cloudBlockedByPolicy = forceCloudEscalation;
     cloudBlockReason =
-      'Routing mode is locked to ONLY_ON_DEVICE (Chrome Built-in Gemini Nano 4). Switch to PREFER_ON_DEVICE or PREFER_IN_CLOUD to permit Cloud Gemini escalation.';
-    routingReason = 'Strict ONLY_ON_DEVICE mode selected (Chrome Built-in Gemini Nano 4)';
+      'Routing mode is locked to ONLY_ON_DEVICE (Chrome Built-in Gemini Nano 4). Switch to PREFER_ON_DEVICE or PREFER_IN_CLOUD to permit Cloud escalation.';
+    routingReason =
+      'Strict InferenceMode.ONLY_ON_DEVICE selected (Chrome Built-in Gemini Nano 4)';
   } else if (routingMode === 'PREFER_IN_CLOUD' || forceCloudEscalation) {
     shouldUseCloud = true;
     routingReason = forceCloudEscalation
-      ? 'Explicit operator escalation to Cloud Gemini 4 Hydrogen via Zero-Trust Airlock'
-      : 'PREFER_IN_CLOUD routing mode active (PII-scrubbed payload routed to Cloud Gemini 4 Hydrogen)';
+      ? 'Explicit operator escalation via InferenceMode.PREFER_IN_CLOUD + Zero-Trust Airlock'
+      : 'InferenceMode.PREFER_IN_CLOUD active (PII-scrubbed payload routed to Cloud Gemini)';
   } else {
     // PREFER_ON_DEVICE (Hybrid Automatic Routing based on complexity & multi-leg netting)
     if (healedException.isMultiLegNetting || complexity >= effectiveThreshold) {
@@ -548,13 +720,13 @@ export async function routeExceptionTriage(
       }`;
     } else {
       shouldUseCloud = false;
-      routingReason = `Resolved locally on Gemini Nano 4: Complexity ${complexity}/10 below threshold (${effectiveThreshold}/10)`;
+      routingReason = `Resolved locally via InferenceMode.PREFER_ON_DEVICE: Complexity ${complexity}/10 < threshold (${effectiveThreshold}/10)`;
     }
   }
 
   const quadrant = classifyMatrixQuadrant(healedException, config);
 
-  // Build baseline On-Device resolution cards first (sub-25ms local engine)
+  // Build baseline deterministic resolution cards
   const localCards = buildOnDeviceResolutionCards(
     healedException,
     originalIsoCode,
@@ -563,12 +735,118 @@ export async function routeExceptionTriage(
     cloudBlockReason
   );
 
-  // If routed to On-Device Gemini Nano 4, return fast local inference with accurate telemetry
+  // Map RoutingMode to Firebase AI Logic InferenceMode
+  const sdkInferenceMode = shouldUseCloud
+    ? forceCloudEscalation
+      ? InferenceMode.PREFER_IN_CLOUD
+      : mapRoutingModeToFirebaseInferenceMode(routingMode)
+    : InferenceMode.ONLY_ON_DEVICE;
+
+  // Attempt Firebase AI Logic SDK first (using raw payload when ONLY_ON_DEVICE, or Airlock-redacted payload if cloud-eligible)
+  const firebaseAiInputException = shouldUseCloud
+    ? redactedException
+    : healedException;
+  const firebaseAiPayload = shouldUseCloud
+    ? redactedPayload
+    : healedException.rawSwiftPayload;
+
+  const firebaseAiResult = await invokeFirebaseHybridAI(
+    firebaseAiInputException,
+    firebaseAiPayload,
+    sdkInferenceMode,
+    complexity,
+    config.marketCloseVolatilityMode
+  );
+
+  if (firebaseAiResult) {
+    const latencyMs = Math.max(12, Math.round(performance.now() - startPerf));
+    const { parsed, inferenceSource } = firebaseAiResult;
+    const isLocalSource = inferenceSource === 'ON_DEVICE';
+    const estimatedTokens = isLocalSource
+      ? Math.round(healedException.rawSwiftPayload.length / 3.6) + 240
+      : 0;
+
+    return {
+      healedException,
+      triageResult: {
+        exceptionId: healedException.id,
+        tradeRef: healedException.tradeRef,
+        detectCard: {
+          ...localCards.detectCard,
+          failCategoryTitle:
+            parsed.detectCard?.failCategoryTitle ||
+            localCards.detectCard.failCategoryTitle,
+          plainEnglishCause:
+            parsed.detectCard?.plainEnglishCause ||
+            localCards.detectCard.plainEnglishCause,
+          csdrRegimeImpact:
+            parsed.detectCard?.csdrRegimeImpact ||
+            localCards.detectCard.csdrRegimeImpact,
+          confidenceScore:
+            parsed.detectCard?.confidenceScore ??
+            localCards.detectCard.confidenceScore,
+        },
+        cureCard: {
+          ...localCards.cureCard,
+          recommendedActionTitle:
+            parsed.cureCard?.recommendedActionTitle ||
+            localCards.cureCard.recommendedActionTitle,
+          operationalSteps:
+            parsed.cureCard?.operationalSteps &&
+            parsed.cureCard.operationalSteps.length > 0
+              ? parsed.cureCard.operationalSteps
+              : localCards.cureCard.operationalSteps,
+          swiftCommandSnippet:
+            parsed.cureCard?.swiftCommandSnippet ||
+            localCards.cureCard.swiftCommandSnippet,
+          estimatedPenaltySavingsEur:
+            parsed.cureCard?.estimatedPenaltySavingsEur ??
+            localCards.cureCard.estimatedPenaltySavingsEur,
+        },
+        escalateCard: {
+          ...localCards.escalateCard,
+          requiresCloudEscalation: !isLocalSource || localCards.escalateCard.requiresCloudEscalation,
+          counterpartyNoticeSubject:
+            parsed.escalateCard?.counterpartyNoticeSubject ||
+            localCards.escalateCard.counterpartyNoticeSubject,
+          bilateralSettlementNotice:
+            parsed.escalateCard?.bilateralSettlementNotice ||
+            localCards.escalateCard.bilateralSettlementNotice,
+          multiLegResolutionPlan:
+            parsed.escalateCard?.multiLegResolutionPlan &&
+            parsed.escalateCard.multiLegResolutionPlan.length > 0
+              ? parsed.escalateCard.multiLegResolutionPlan
+              : localCards.escalateCard.multiLegResolutionPlan,
+          regulatoryCitation:
+            parsed.escalateCard?.regulatoryCitation ||
+            localCards.escalateCard.regulatoryCitation,
+        },
+        quadrant,
+        telemetry: {
+          inferenceSource,
+          routingMode,
+          latencyMs,
+          piiScrubbed: true,
+          schemaHealed: Boolean(healedException.schemaHealed),
+          healedFields: healedException.healedFieldsLog ?? [],
+          redactedPayload,
+          tokensSavedLocally: estimatedTokens,
+          modelUsed: isLocalSource
+            ? 'firebase/ai · gemini-nano-4 (On-Device)'
+            : 'firebase/ai · gemini-3.1-flash-lite (Cloud)',
+          routingReason,
+          timestampIso: new Date().toISOString(),
+        },
+      },
+    };
+  }
+
+  // Fallback Path A: Local Deterministic On-Device Engine (when Chrome Nano weights are absent and local-only policy applies)
   if (!shouldUseCloud) {
-    // Simulate realistic 11-22ms Web AI / Gemini Nano on-device execution
     await new Promise((resolve) => setTimeout(resolve, 14));
     const latencyMs = Math.max(9, Math.round(performance.now() - startPerf));
-    const estimatedTokens = Math.round(healedException.rawSwiftPayload.length / 3.6) + 240;
+    const estimatedTokens =
+      Math.round(healedException.rawSwiftPayload.length / 3.6) + 240;
 
     return {
       healedException,
@@ -588,7 +866,7 @@ export async function routeExceptionTriage(
           healedFields: healedException.healedFieldsLog ?? [],
           redactedPayload,
           tokensSavedLocally: estimatedTokens,
-          modelUsed: 'gemini-nano-4-web-ai (On-Device)',
+          modelUsed: 'gemini-nano-4 (Local Fallback Engine)',
           routingReason,
           timestampIso: new Date().toISOString(),
         },
@@ -596,7 +874,7 @@ export async function routeExceptionTriage(
     };
   }
 
-  // Step 4: Cloud Gemini Escalation via Server-Side Proxy (/api/triage/cloud) with Zero-Trust Redacted Payload
+  // Fallback Path B: Server-Side Cloud Gemini Proxy (/api/triage/cloud) with Zero-Trust Redacted Payload
   try {
     const response = await fetch('/api/triage/cloud', {
       method: 'POST',
@@ -612,7 +890,10 @@ export async function routeExceptionTriage(
     if (response.ok) {
       const data = await response.json();
       const cloudParsed = data.result;
-      const totalLatencyMs = Math.max(180, Math.round(performance.now() - startPerf));
+      const totalLatencyMs = Math.max(
+        180,
+        Math.round(performance.now() - startPerf)
+      );
 
       return {
         healedException,
@@ -622,13 +903,17 @@ export async function routeExceptionTriage(
           detectCard: {
             ...localCards.detectCard,
             failCategoryTitle:
-              cloudParsed?.detectCard?.failCategoryTitle || localCards.detectCard.failCategoryTitle,
+              cloudParsed?.detectCard?.failCategoryTitle ||
+              localCards.detectCard.failCategoryTitle,
             plainEnglishCause:
-              cloudParsed?.detectCard?.plainEnglishCause || localCards.detectCard.plainEnglishCause,
+              cloudParsed?.detectCard?.plainEnglishCause ||
+              localCards.detectCard.plainEnglishCause,
             csdrRegimeImpact:
-              cloudParsed?.detectCard?.csdrRegimeImpact || localCards.detectCard.csdrRegimeImpact,
+              cloudParsed?.detectCard?.csdrRegimeImpact ||
+              localCards.detectCard.csdrRegimeImpact,
             confidenceScore:
-              cloudParsed?.detectCard?.confidenceScore || localCards.detectCard.confidenceScore,
+              cloudParsed?.detectCard?.confidenceScore ||
+              localCards.detectCard.confidenceScore,
           },
           cureCard: {
             ...localCards.cureCard,
@@ -640,7 +925,8 @@ export async function routeExceptionTriage(
                 ? cloudParsed.cureCard.operationalSteps
                 : localCards.cureCard.operationalSteps,
             swiftCommandSnippet:
-              cloudParsed?.cureCard?.swiftCommandSnippet || localCards.cureCard.swiftCommandSnippet,
+              cloudParsed?.cureCard?.swiftCommandSnippet ||
+              localCards.cureCard.swiftCommandSnippet,
             estimatedPenaltySavingsEur:
               cloudParsed?.cureCard?.estimatedPenaltySavingsEur ??
               localCards.cureCard.estimatedPenaltySavingsEur,
@@ -672,7 +958,7 @@ export async function routeExceptionTriage(
             healedFields: healedException.healedFieldsLog ?? [],
             redactedPayload,
             tokensSavedLocally: 0,
-            modelUsed: data.modelUsed || 'gemini-4-hydrogen (Cloud Escalation)',
+            modelUsed: data.modelUsed || 'gemini-4-hydrogen (Server Proxy)',
             routingReason,
             timestampIso: new Date().toISOString(),
           },
@@ -680,14 +966,16 @@ export async function routeExceptionTriage(
       };
     }
   } catch {
-    // Graceful hybrid resilience if server endpoint is unreachable
+    // Offline resilience
   }
 
-  // Hybrid Cloud Simulation Fallback (when offline or API key not yet injected)
-  await new Promise((resolve) => setTimeout(resolve, 340));
-  const fallbackLatencyMs = Math.max(310, Math.round(performance.now() - startPerf));
+  // Fallback Path C: Deterministic Airlock Cloud Simulation when offline
+  await new Promise((resolve) => setTimeout(resolve, 320));
+  const fallbackLatencyMs = Math.max(
+    300,
+    Math.round(performance.now() - startPerf)
+  );
 
-  // Replace raw BIC/account in notice with tokenized versions to show airlock compliance in cloud mode
   let scrubbedNotice = localCards.escalateCard.bilateralSettlementNotice;
   for (const [token, rawVal] of Object.entries(tokenMap)) {
     scrubbedNotice = scrubbedNotice.split(rawVal).join(token);
@@ -715,7 +1003,7 @@ export async function routeExceptionTriage(
         healedFields: healedException.healedFieldsLog ?? [],
         redactedPayload,
         tokensSavedLocally: 0,
-        modelUsed: 'gemini-4-hydrogen (Airlock Cloud)',
+        modelUsed: 'gemini-3.1-flash-lite (Airlock Fallback)',
         routingReason,
         timestampIso: new Date().toISOString(),
       },

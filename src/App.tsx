@@ -16,12 +16,12 @@ import { INITIAL_TRADE_EXCEPTIONS } from './data/scenarios';
 import {
   routeExceptionTriage,
   parseRawPayloadToException,
-  getRemoteConfig,
   updateRemoteConfig,
 } from './services/aiRouter';
 import {
   initializeFirebaseServices,
   loadLocalRemoteConfigPolicy,
+  readFirebaseRemoteConfigDefaults,
   persistRemoteConfigPolicy,
   recordTriageAuditLog,
   syncSettlementExceptionStatus,
@@ -43,8 +43,9 @@ export default function App() {
   const [routingMode, setRoutingMode] = useState<RoutingMode>('PREFER_ON_DEVICE');
   const [surfaceView, setSurfaceView] = useState<SurfaceViewMode>('EXECUTIVE_WEB');
   const [remoteConfig, setRemoteConfig] = useState<RemoteConfigParams>(() => {
+    const defaults = readFirebaseRemoteConfigDefaults();
     const saved = loadLocalRemoteConfigPolicy();
-    return saved ? updateRemoteConfig(saved) : getRemoteConfig();
+    return updateRemoteConfig(saved ? { ...defaults, ...saved } : defaults);
   });
   const [firebaseStatus, setFirebaseStatus] = useState<FirebaseRuntimeStatus>(() =>
     initializeFirebaseServices()
@@ -159,7 +160,11 @@ export default function App() {
   const handleRemoteConfigChange = (partial: Partial<RemoteConfigParams>) => {
     const updated = updateRemoteConfig(partial);
     setRemoteConfig(updated);
-    void persistRemoteConfigPolicy(updated).then(setFirebaseStatus);
+    persistRemoteConfigPolicy(updated)
+      .then(setFirebaseStatus)
+      .catch((err) =>
+        console.warn('[ClearingPulse] Policy sync warning:', err)
+      );
     runTriageForException(selectedException, routingMode, false);
   };
 
@@ -175,7 +180,9 @@ export default function App() {
       prev.map((item) => {
         if (item.id !== exceptionId) return item;
         const cured = { ...item, status: 'CURE_STAGED' as const };
-        void syncSettlementExceptionStatus(cured);
+        syncSettlementExceptionStatus(cured).catch((err) =>
+          console.warn('[ClearingPulse] Exception cure sync warning:', err)
+        );
         return cured;
       })
     );

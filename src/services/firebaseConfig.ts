@@ -20,6 +20,18 @@ import {
   collection,
   serverTimestamp,
 } from 'firebase/firestore';
+import {
+  initializeAppCheck,
+  ReCaptchaV3Provider,
+  AppCheck,
+} from 'firebase/app-check';
+import {
+  getRemoteConfig as getFirebaseRemoteConfig,
+  fetchAndActivate,
+  getNumber,
+  getBoolean,
+  RemoteConfig,
+} from 'firebase/remote-config';
 import firebaseAppletConfig from '../../firebase-applet-config.json';
 import {
   RemoteConfigParams,
@@ -53,21 +65,31 @@ export interface FirestoreErrorInfo {
   };
 }
 
+export type AppCheckStatus = 'ACTIVE' | 'STANDBY_NO_KEY' | 'ERROR';
+
 export interface FirebaseRuntimeStatus {
   mode: 'FIRESTORE_CONNECTED' | 'LOCAL_FALLBACK';
   projectId: string | null;
   databaseId: string | null;
   userEmail: string | null;
   userUid: string | null;
+  appCheckReady: boolean;
+  appCheckStatus: AppCheckStatus;
+  remoteConfigReady: boolean;
   lastSyncedIso: string | null;
 }
 
 const LOCAL_POLICY_STORAGE_KEY = 'clearingpulse_remote_config_policy_v1';
 const LOCAL_AUDIT_STORAGE_KEY = 'clearingpulse_triage_audit_logs_v1';
 
-let firebaseApp: FirebaseApp | null = null;
+let firebaseAppInstance: FirebaseApp | null = null;
 let firestoreDb: Firestore | null = null;
 let firebaseAuth: Auth | null = null;
+let appCheckInstance: AppCheck | null = null;
+let remoteConfigInstance: RemoteConfig | null = null;
+let appCheckReadyFlag = false;
+let appCheckStatusValue: AppCheckStatus = 'STANDBY_NO_KEY';
+let remoteConfigReadyFlag = false;
 
 function handleFirestoreError(
   error: unknown,
@@ -95,9 +117,9 @@ function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-async function testConnection(db: Firestore): Promise<void> {
+async function testConnection(database: Firestore): Promise<void> {
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
+    await getDocFromServer(doc(database, 'test', 'connection'));
   } catch (error) {
     if (
       error instanceof Error &&
@@ -108,30 +130,106 @@ async function testConnection(db: Firestore): Promise<void> {
   }
 }
 
-export function initializeFirebaseServices(): FirebaseRuntimeStatus {
-  if (!firebaseApp) {
-    firebaseApp =
+function initAppCheck(app: FirebaseApp): void {
+  if (appCheckInstance || typeof window === 'undefined') return;
+
+  const env =
+    (import.meta as unknown as { env?: Record<string, string | undefined> })
+      .env ?? {};
+  const siteKey = (
+    firebaseAppletConfig.recaptchaSiteKey ||
+    env.VITE_RECAPTCHA_SITE_KEY ||
+    ''
+  ).trim();
+  const enableDebug = env.VITE_ENABLE_APPCHECK_DEBUG === 'true';
+
+  if (!siteKey && !enableDebug) {
+    appCheckReadyFlag = false;
+    appCheckStatusValue = 'STANDBY_NO_KEY';
+    return;
+  }
+
+  try {
+    if (enableDebug) {
+      (
+        self as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN?: boolean | string }
+      ).FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+    }
+
+    if (siteKey) {
+      appCheckInstance = initializeAppCheck(app, {
+        provider: new ReCaptchaV3Provider(siteKey),
+        isTokenAutoRefreshEnabled: true,
+      });
+      appCheckReadyFlag = true;
+      appCheckStatusValue = 'ACTIVE';
+    } else {
+      appCheckReadyFlag = false;
+      appCheckStatusValue = 'STANDBY_NO_KEY';
+    }
+  } catch (err) {
+    console.warn('[ClearingPulse] App Check initialization deferred:', err);
+    appCheckReadyFlag = false;
+    appCheckStatusValue = 'ERROR';
+  }
+}
+
+function initRemoteConfig(app: FirebaseApp): void {
+  if (remoteConfigInstance || typeof window === 'undefined') return;
+
+  try {
+    const rc = getFirebaseRemoteConfig(app);
+    rc.settings.minimumFetchIntervalMillis = 300_000;
+    rc.defaultConfig = {
+      complexityThreshold: 6,
+      marketCloseVolatilityMode: false,
+      forceLocalPrivacyLock: false,
+    };
+    remoteConfigInstance = rc;
+    remoteConfigReadyFlag = true;
+
+    void fetchAndActivate(rc).catch(() => {
+      // Safe fallback to defaultConfig when offline or Remote Config template is not yet published
+    });
+  } catch (err) {
+    console.warn('[ClearingPulse] Remote Config initialization skipped:', err);
+    remoteConfigReadyFlag = false;
+  }
+}
+
+function getOrInitFirebaseApp(): FirebaseApp {
+  if (!firebaseAppInstance) {
+    firebaseAppInstance =
       getApps().length > 0
         ? getApps()[0]
         : initializeApp(firebaseAppletConfig);
     firestoreDb = getFirestore(
-      firebaseApp,
+      firebaseAppInstance,
       firebaseAppletConfig.firestoreDatabaseId
     );
-    firebaseAuth = getAuth(firebaseApp);
+    firebaseAuth = getAuth(firebaseAppInstance);
+
+    initAppCheck(firebaseAppInstance);
+    initRemoteConfig(firebaseAppInstance);
     void testConnection(firestoreDb);
   }
+  return firebaseAppInstance;
+}
 
+export function initializeFirebaseServices(): FirebaseRuntimeStatus {
+  getOrInitFirebaseApp();
   return getFirebaseRuntimeStatus();
 }
 
+export const firebaseApp: FirebaseApp = getOrInitFirebaseApp();
+
 export const db: Firestore | null = (() => {
-  initializeFirebaseServices();
+  getOrInitFirebaseApp();
   return firestoreDb;
 })();
 
 export const auth: Auth | null = (() => {
-  initializeFirebaseServices();
+  getOrInitFirebaseApp();
   return firebaseAuth;
 })();
 
@@ -144,7 +242,35 @@ export function getFirebaseRuntimeStatus(): FirebaseRuntimeStatus {
     databaseId: firebaseAppletConfig.firestoreDatabaseId ?? null,
     userEmail: currentUser?.email ?? null,
     userUid: currentUser?.uid ?? null,
+    appCheckReady: appCheckReadyFlag,
+    appCheckStatus: appCheckStatusValue,
+    remoteConfigReady: remoteConfigReadyFlag,
     lastSyncedIso: isConnected ? new Date().toISOString() : null,
+  };
+}
+
+export function readFirebaseRemoteConfigDefaults(): RemoteConfigParams {
+  initializeFirebaseServices();
+  if (!remoteConfigInstance) {
+    return {
+      complexityThreshold: 6,
+      marketCloseVolatilityMode: false,
+      forceLocalPrivacyLock: false,
+    };
+  }
+  return {
+    complexityThreshold: Math.min(
+      10,
+      Math.max(1, getNumber(remoteConfigInstance, 'complexityThreshold') || 6)
+    ),
+    marketCloseVolatilityMode: getBoolean(
+      remoteConfigInstance,
+      'marketCloseVolatilityMode'
+    ),
+    forceLocalPrivacyLock: getBoolean(
+      remoteConfigInstance,
+      'forceLocalPrivacyLock'
+    ),
   };
 }
 
@@ -304,10 +430,9 @@ export async function recordTriageAuditLog(
   const uid = firebaseAuth.currentUser.uid;
   const exceptionDocId = `${uid}_${exception.id}`.replace(/[^a-zA-Z0-9_-]/g, '_');
 
-  await syncSettlementExceptionStatus(exception);
-
   const path = 'triageAuditLogs';
   try {
+    await syncSettlementExceptionStatus(exception);
     await addDoc(collection(firestoreDb, 'triageAuditLogs'), {
       ownerId: uid,
       exceptionId: exceptionDocId,

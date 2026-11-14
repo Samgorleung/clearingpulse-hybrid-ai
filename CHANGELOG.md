@@ -4,6 +4,20 @@ All notable changes to **ClearingPulse** (Hybrid AI Post-Trade Exception & Settl
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.1] - 2026-11-14
+
+### Fixed
+- **Guarded Firebase App Check Initialization**: Removed the hardcoded v2 test key fallback and guarded `initializeAppCheck()` so it only runs when `firebaseAppletConfig.recaptchaSiteKey` (or `VITE_RECAPTCHA_SITE_KEY`) is non-empty or `VITE_ENABLE_APPCHECK_DEBUG === 'true'`, setting `appCheckStatus: 'STANDBY_NO_KEY'` and eliminating `400 Bad Request (appCheck/fetch-status-error)` console errors.
+- **Resolved Unhandled Firestore Promise Rejections**: Wrapped `await syncSettlementExceptionStatus(exception)` inside the `try / catch` block in `recordTriageAuditLog()` and attached `.catch()` handlers to `persistRemoteConfigPolicy` and `syncSettlementExceptionStatus` in `src/App.tsx`.
+- **Clean Hybrid AI Pre-Flight Check**: Added `isChromeBuiltInAIAvailable()` (`'LanguageModel' in self || 'ai' in self`) pre-flight verification before invoking client-side `firebase/ai` and updated `inCloudParams.model` to `'gemini-3.1-flash-lite'` while keeping `'gemini-4-hydrogen'` in `server.ts` (`/api/triage/cloud`).
+
+## [1.2.0] - 2026-11-14
+
+### Added
+- **Firebase AI Logic SDK (`firebase/ai`) Integration**: Wired `getAI`, `getGenerativeModel`, `GoogleAIBackend`, and `InferenceMode` (`ONLY_ON_DEVICE`, `PREFER_ON_DEVICE`, `PREFER_IN_CLOUD`) with `inCloudParams: { model: 'gemini-3.5-flash-lite' }` in `src/services/aiRouter.ts`, reading `result.response.inferenceSource` into `TriageTelemetry`.
+- **Firebase App Check & Remote Config**: Initialized `initializeAppCheck` (`ReCaptchaV3Provider` + dev debug token) and `getRemoteConfig` / `fetchAndActivate` defaults (`complexityThreshold: 6`, `marketCloseVolatilityMode: false`, `forceLocalPrivacyLock: false`) in `src/services/firebaseConfig.ts`.
+- **Executive `README.md` & Package Metadata**: Restored full repository documentation covering CSDR Art. 7 problem framing, Hybrid AI architecture, Zero-Trust PII Airlock, and `chrome://flags/#optimization-guide-on-device-model` instructions; updated `package.json` to `clearingpulse-hybrid-ai` (`1.2.0`).
+
 ## [1.1.1] - 2026-11-14
 
 ### Added

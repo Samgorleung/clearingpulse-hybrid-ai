@@ -14,12 +14,53 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: 'v1.2.1',
+    date: '2026-11-14',
+    title: 'Zero-Error App Check Guard, Firestore Promise Hardening & AI Pre-Flight Check',
+    summary:
+      'Eliminated console 400/404 errors by guarding Firebase App Check when no site key is configured (STANDBY_NO_KEY), wrapping Firestore sync calls in full promise catch handlers, and adding a Chrome Built-in AI pre-flight check.',
+    isLatest: true,
+    sections: [
+      {
+        category: 'Architecture & Security',
+        items: [
+          'Guarded Firebase App Check (src/services/firebaseConfig.ts): Removed hardcoded reCAPTCHA v2 test key and restricted initializeAppCheck() to non-empty site keys or VITE_ENABLE_APPCHECK_DEBUG=true, reporting STANDBY_NO_KEY otherwise.',
+          'Firestore Promise Hardening (src/services/firebaseConfig.ts & src/App.tsx): Moved syncSettlementExceptionStatus inside the try/catch block of recordTriageAuditLog and attached .catch() handlers to all UI sync triggers.',
+          'Clean Hybrid AI Pre-Flight Check (src/services/aiRouter.ts): Added isChromeBuiltInAIAvailable() pre-flight detection and aligned inCloudParams.model to gemini-3.1-flash-lite with server-side gemini-4-hydrogen escalation.',
+        ],
+      },
+    ],
+  },
+  {
+    version: 'v1.2.0',
+    date: '2026-11-14',
+    title: 'Firebase AI Logic SDK, App Check, Remote Config & Executive README',
+    summary:
+      'Upgraded Hybrid AI routing to use the official Firebase AI Logic SDK (firebase/ai) with InferenceMode mapping, Firebase App Check protection, Remote Config defaults, and full repository documentation.',
+    sections: [
+      {
+        category: 'Architecture & Security',
+        items: [
+          'Firebase AI Logic SDK (src/services/aiRouter.ts): Integrated getAI, getGenerativeModel, GoogleAIBackend, and InferenceMode (ONLY_ON_DEVICE, PREFER_ON_DEVICE, PREFER_IN_CLOUD) with gemini-3.5-flash-lite cloud fallback and result.response.inferenceSource telemetry.',
+          'Firebase App Check (src/services/firebaseConfig.ts): Initialized ReCaptchaV3Provider with development debug token support and exposed appCheckReady status.',
+          'Firebase Remote Config (src/services/firebaseConfig.ts): Configured getRemoteConfig and fetchAndActivate with defaults for complexityThreshold (6), marketCloseVolatilityMode (false), and forceLocalPrivacyLock (false).',
+        ],
+      },
+      {
+        category: 'New Features',
+        items: [
+          'Restored Executive README.md: Documented T2S/CSDR Art. 7 problem statement, Hybrid AI routing, Zero-Trust PII Airlock, and Chrome Built-in AI setup flags (chrome://flags/#optimization-guide-on-device-model).',
+          'Updated package.json metadata to clearingpulse-hybrid-ai v1.2.0.',
+        ],
+      },
+    ],
+  },
+  {
     version: 'v1.1.1',
     date: '2026-11-14',
     title: 'Automatic AI Studio Firebase Integration & Rule Deployment',
     summary:
       'Replaced manual environment variable configuration with AI Studio automatic Firebase provisioning (firebase-applet-config.json), deployed hardened Firestore security rules, and added Google Sign-In for live Firestore sync.',
-    isLatest: true,
     sections: [
       {
         category: 'Architecture & Security',
