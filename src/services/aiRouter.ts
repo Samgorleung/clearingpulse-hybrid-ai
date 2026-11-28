@@ -693,7 +693,7 @@ async function invokeFirebaseHybridAI(
     const model = getGenerativeModel(ai, {
       mode: firebaseInferenceMode,
       inCloudParams: {
-        model: 'gemini-3.1-flash-lite',
+        model: 'gemini-3.5-flash-lite',
         generationConfig: {
           responseMimeType: 'application/json',
         },
@@ -932,7 +932,7 @@ export async function routeExceptionTriage(
           tokensSavedLocally: estimatedTokens,
           modelUsed: isLocalSource
             ? 'firebase/ai · gemini-nano-4 (On-Device)'
-            : 'firebase/ai · gemini-3.1-flash-lite (Cloud)',
+            : 'firebase/ai · gemini-3.5-flash-lite (Cloud)',
           routingReason,
           timestampIso: new Date().toISOString(),
         },
@@ -1121,7 +1121,7 @@ export async function routeExceptionTriage(
         healedFields: healedException.healedFieldsLog ?? [],
         redactedPayload,
         tokensSavedLocally: 0,
-        modelUsed: 'gemini-3.1-flash-lite (Airlock Fallback)',
+        modelUsed: 'gemini-3.5-flash-lite (Airlock Fallback)',
         routingReason,
         timestampIso: new Date().toISOString(),
       },

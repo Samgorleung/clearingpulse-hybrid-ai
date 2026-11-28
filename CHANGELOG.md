@@ -4,6 +4,13 @@ All notable changes to **ClearingPulse** (Hybrid AI Post-Trade Exception & Settl
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.2] - 2026-11-28
+
+### Fixed / Polished
+- **Updated Client Fallback Model ID (`src/services/aiRouter.ts`)**: Replaced remaining `'gemini-3.1-flash-lite'` strings with `'gemini-3.5-flash-lite'` across `inCloudParams` and telemetry badges while preserving `'gemini-4-hydrogen'` (`/api/triage/cloud`), `'gemini-3.8-flash'` (`/api/triage/pdf`), and `'gemini-3.1-flash-tts-preview'` (`/api/triage/audio`) in `server.ts`.
+- **Zero-Console-Error Audio Briefing & Web Speech Fallback (`server.ts` & `src/components/DetailWorkspacePane.tsx`)**: Updated `/api/triage/audio` to return HTTP `200 OK` with `{ audioBase64: null, fallbackToWebSpeech: true }` when `GEMINI_API_KEY` is absent or TTS generation fails, and hardened local `window.speechSynthesis` fallback and stop/cleanup controls for both `<audio>` and speech synthesis.
+- **Asset Cleanup**: Removed unused temporary screenshot assets (`image_39c10b52.png`, `image_50fbbe3a.png`, `image_8418ec67.png`) from `public/assets/aistudio/`.
+
 ## [1.3.1] - 2026-11-28
 
 ### Added / Improved

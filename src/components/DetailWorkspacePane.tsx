@@ -53,31 +53,46 @@ export const DetailWorkspacePane: React.FC<DetailWorkspacePaneProps> = ({
   const [pdfLoading, setPdfLoading] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioUrlRef = useRef<string | null>(null);
+
+  const stopActiveAudio = () => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+      audioRef.current = null;
+    }
+    if (audioUrlRef.current) {
+      URL.revokeObjectURL(audioUrlRef.current);
+      audioUrlRef.current = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setIsPlayingAudio(false);
+    setAudioLoading(false);
+  };
+
+  useEffect(() => {
+    return () => {
+      stopActiveAudio();
+    };
+  }, [exception.id]);
 
   const handlePlayAudioBriefing = async () => {
     if (isPlayingAudio) {
-      if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current = null;
-      }
-      if ('speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
-      setIsPlayingAudio(false);
-      setAudioLoading(false);
+      stopActiveAudio();
       return;
     }
 
-    if (audioLoading) return;
+    if (audioLoading || !triageResult) return;
     setAudioLoading(true);
     try {
       const audioBase64 = await generateAudioDeskBriefing(
-        detectCard.plainEnglishCause,
-        cureCard.recommendedActionTitle
+        triageResult.detectCard.plainEnglishCause,
+        triageResult.cureCard.recommendedActionTitle
       );
       setAudioLoading(false);
       if (audioBase64) {
-        setIsPlayingAudio(true);
         const binaryString = atob(audioBase64);
         const len = binaryString.length;
         const bytes = new Uint8Array(len);
@@ -86,29 +101,27 @@ export const DetailWorkspacePane: React.FC<DetailWorkspacePaneProps> = ({
         }
         const blob = new Blob([bytes], { type: 'audio/wav' });
         const audioUrl = URL.createObjectURL(blob);
+        audioUrlRef.current = audioUrl;
         const audio = new Audio(audioUrl);
         audioRef.current = audio;
         audio.onended = () => {
-          setIsPlayingAudio(false);
-          audioRef.current = null;
-          URL.revokeObjectURL(audioUrl);
+          stopActiveAudio();
         };
         audio.onerror = () => {
-          setIsPlayingAudio(false);
-          audioRef.current = null;
-          URL.revokeObjectURL(audioUrl);
+          stopActiveAudio();
         };
+        setIsPlayingAudio(true);
         await audio.play();
         return;
       }
     } catch {
-      // Fallback to browser speech synthesis
+      stopActiveAudio();
     }
 
     setAudioLoading(false);
-    if ('speechSynthesis' in window) {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
-      const briefingText = `ClearingPulse Desk Briefing. Trade reference ${exception.tradeRef} on ${exception.ticker}. ${detectCard.plainEnglishCause}. Recommended action: ${cureCard.recommendedActionTitle}. Daily CSDR penalty exposure is ${exception.csdrDailyPenaltyEur.toLocaleString()} Euros per day.`;
+      const briefingText = `ClearingPulse Desk Briefing. Trade reference ${exception.tradeRef} on ${exception.ticker}. ${triageResult.detectCard.plainEnglishCause}. Recommended action: ${triageResult.cureCard.recommendedActionTitle}. Daily CSDR penalty exposure is ${exception.csdrDailyPenaltyEur.toLocaleString()} Euros per day.`;
       const utterance = new SpeechSynthesisUtterance(briefingText);
       utterance.rate = 1.05;
       utterance.pitch = 1.0;

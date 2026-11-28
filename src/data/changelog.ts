@@ -14,12 +14,30 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: 'v1.3.2',
+    date: '2026-11-28',
+    title: 'Model ID Alignment, Zero-Error Web Speech Audio Fallback & Asset Cleanup',
+    summary:
+      'Aligned client fallback model IDs to gemini-3.5-flash-lite, eliminated 400/500 console errors on /api/triage/audio with automatic browser Web Speech fallback and clean stop/unmount handling, and removed temporary screenshot assets.',
+    isLatest: true,
+    sections: [
+      {
+        category: 'Architecture & Security',
+        items: [
+          'Model ID Alignment (src/services/aiRouter.ts): Updated remaining gemini-3.1-flash-lite references to gemini-3.5-flash-lite while retaining gemini-4-hydrogen (/api/triage/cloud), gemini-3.8-flash (/api/triage/pdf), and gemini-3.1-flash-tts-preview (/api/triage/audio).',
+          'Zero-Error Audio Desk Briefing Fallback (server.ts & DetailWorkspacePane.tsx): Returned HTTP 200 OK { audioBase64: null, fallbackToWebSpeech: true } when TTS is unavailable and hardened stop playback across both HTMLAudioElement and window.speechSynthesis.',
+          'Repository Hygiene: Deleted unused temporary images in public/assets/aistudio/ and synced package.json and manifest.json to v1.3.2.',
+        ],
+      },
+    ],
+  },
+  {
     version: 'v1.3.1',
     date: '2026-11-28',
     title: 'Stop Audio Desk Briefing Control & Left-Aligned Multi-Row Ergonomic Action Layout',
     summary:
       'Added interactive stop playback control for audio briefings ("Stop Audio Desk Briefing") and repositioned all action buttons to clean left-aligned wrapping rows.',
-    isLatest: true,
+    isLatest: false,
     sections: [
       {
         category: 'Ergonomics & UI',

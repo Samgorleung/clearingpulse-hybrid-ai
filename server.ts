@@ -165,7 +165,10 @@ Provide a structured 3-Step Post-Trade Triage & Resolution plan in JSON matching
       const { exceptionText, actionText } = req.body;
       const apiKey = process.env.GEMINI_API_KEY;
       if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-        res.status(400).json({ error: 'Gemini API key not configured for TTS' });
+        res.status(200).json({
+          audioBase64: null,
+          fallbackToWebSpeech: true,
+        });
         return;
       }
       const ai = new GoogleGenAI({
@@ -201,13 +204,19 @@ Provide a structured 3-Step Post-Trade Triage & Resolution plan in JSON matching
       const base64Audio =
         response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
       if (!base64Audio) {
-        res.status(500).json({ error: 'Failed to generate audio briefing' });
+        res.status(200).json({
+          audioBase64: null,
+          fallbackToWebSpeech: true,
+        });
         return;
       }
-      res.json({ audioBase64: base64Audio });
+      res.status(200).json({ audioBase64: base64Audio, fallbackToWebSpeech: false });
     } catch (err: any) {
-      console.warn('Audio TTS generation error:', err?.message || err);
-      res.status(500).json({ error: err?.message || 'Audio generation failed' });
+      console.warn('Audio TTS fallback triggered:', err?.message || err);
+      res.status(200).json({
+        audioBase64: null,
+        fallbackToWebSpeech: true,
+      });
     }
   });
 
