@@ -22,6 +22,7 @@ import {
   Volume2,
   Upload,
   Loader2,
+  Square,
 } from 'lucide-react';
 
 interface DetailWorkspacePaneProps {
@@ -51,8 +52,23 @@ export const DetailWorkspacePane: React.FC<DetailWorkspacePaneProps> = ({
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [pdfLoading, setPdfLoading] = useState(false);
 
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
   const handlePlayAudioBriefing = async () => {
-    if (audioLoading || isPlayingAudio) return;
+    if (isPlayingAudio) {
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+      setIsPlayingAudio(false);
+      setAudioLoading(false);
+      return;
+    }
+
+    if (audioLoading) return;
     setAudioLoading(true);
     try {
       const audioBase64 = await generateAudioDeskBriefing(
@@ -62,13 +78,49 @@ export const DetailWorkspacePane: React.FC<DetailWorkspacePaneProps> = ({
       setAudioLoading(false);
       if (audioBase64) {
         setIsPlayingAudio(true);
-        const audio = new Audio(`data:audio/wav;base64,${audioBase64}`);
-        audio.onended = () => setIsPlayingAudio(false);
-        audio.onerror = () => setIsPlayingAudio(false);
+        const binaryString = atob(audioBase64);
+        const len = binaryString.length;
+        const bytes = new Uint8Array(len);
+        for (let i = 0; i < len; i++) {
+          bytes[i] = binaryString.charCodeAt(i);
+        }
+        const blob = new Blob([bytes], { type: 'audio/wav' });
+        const audioUrl = URL.createObjectURL(blob);
+        const audio = new Audio(audioUrl);
+        audioRef.current = audio;
+        audio.onended = () => {
+          setIsPlayingAudio(false);
+          audioRef.current = null;
+          URL.revokeObjectURL(audioUrl);
+        };
+        audio.onerror = () => {
+          setIsPlayingAudio(false);
+          audioRef.current = null;
+          URL.revokeObjectURL(audioUrl);
+        };
         await audio.play();
+        return;
       }
     } catch {
-      setAudioLoading(false);
+      // Fallback to browser speech synthesis
+    }
+
+    setAudioLoading(false);
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const briefingText = `ClearingPulse Desk Briefing. Trade reference ${exception.tradeRef} on ${exception.ticker}. ${detectCard.plainEnglishCause}. Recommended action: ${cureCard.recommendedActionTitle}. Daily CSDR penalty exposure is ${exception.csdrDailyPenaltyEur.toLocaleString()} Euros per day.`;
+      const utterance = new SpeechSynthesisUtterance(briefingText);
+      utterance.rate = 1.05;
+      utterance.pitch = 1.0;
+      utterance.onend = () => {
+        setIsPlayingAudio(false);
+      };
+      utterance.onerror = () => {
+        setIsPlayingAudio(false);
+      };
+      setIsPlayingAudio(true);
+      window.speechSynthesis.speak(utterance);
+    } else {
       setIsPlayingAudio(false);
     }
   };
@@ -243,83 +295,89 @@ export const DetailWorkspacePane: React.FC<DetailWorkspacePaneProps> = ({
         </div>
 
         {/* One-Click Primary Actions */}
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() =>
-              onExecuteCure(exception.id, cureCard.estimatedPenaltySavingsEur)
-            }
-            disabled={isCured}
-            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
-              isCured
-                ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 cursor-default'
-                : 'bg-emerald-600 text-white hover:bg-emerald-500'
-            }`}
-          >
-            <CheckCircle2 className="h-3.5 w-3.5" />
-            {isCured
-              ? `Cure Applied (-€${cureCard.estimatedPenaltySavingsEur.toLocaleString()}/d)`
-              : `Apply Cure (-€${cureCard.estimatedPenaltySavingsEur.toLocaleString()}/d)`}
-          </button>
+        <div className="flex flex-col items-start gap-2 shrink-0 max-w-full">
+          <div className="flex flex-wrap items-center gap-2 justify-start">
+            <button
+              type="button"
+              onClick={() =>
+                onExecuteCure(exception.id, cureCard.estimatedPenaltySavingsEur)
+              }
+              disabled={isCured}
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                isCured
+                  ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 cursor-default'
+                  : 'bg-emerald-600 text-white hover:bg-emerald-500'
+              }`}
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              {isCured
+                ? `Cure Applied (-€${cureCard.estimatedPenaltySavingsEur.toLocaleString()}/d)`
+                : `Apply Cure (-€${cureCard.estimatedPenaltySavingsEur.toLocaleString()}/d)`}
+            </button>
 
-          <button
-            type="button"
-            onClick={handleCopyNotice}
-            className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-slate-600 hover:text-white whitespace-nowrap transition-colors"
-          >
-            <Copy className="h-3.5 w-3.5" />
-            {copiedNotice ? 'Copied Notice' : 'Copy Counterparty Notice'}
-          </button>
+            <button
+              type="button"
+              onClick={handleCopyNotice}
+              className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-slate-600 hover:text-white whitespace-nowrap transition-colors"
+            >
+              <Copy className="h-3.5 w-3.5" />
+              {copiedNotice ? 'Copied Notice' : 'Copy Counterparty Notice'}
+            </button>
+          </div>
 
-          {/* Play Audio Desk Briefing (Gemini 3.1 Flash TTS Preview) */}
-          <button
-            type="button"
-            onClick={handlePlayAudioBriefing}
-            disabled={audioLoading || isPlayingAudio}
-            className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
-              isPlayingAudio
-                ? 'border-emerald-500 bg-emerald-500/20 text-emerald-300 animate-pulse'
-                : 'border-purple-500/40 bg-purple-500/15 text-purple-200 hover:bg-purple-500/25 hover:border-purple-500'
-            }`}
-          >
-            {audioLoading || isPlayingAudio ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-purple-400" />
-            ) : (
-              <Volume2 className="h-3.5 w-3.5 text-purple-400" />
-            )}
-            {audioLoading
-              ? 'Generating Audio...'
-              : isPlayingAudio
-              ? 'Playing Desk Briefing...'
-              : 'Play Audio Desk Briefing'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2 justify-start">
+            {/* Play/Stop Audio Desk Briefing (Gemini 3.1 Flash TTS Preview) */}
+            <button
+              type="button"
+              onClick={handlePlayAudioBriefing}
+              disabled={audioLoading}
+              className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                isPlayingAudio
+                  ? 'border-rose-500/60 bg-rose-500/20 text-rose-300 animate-pulse hover:bg-rose-500/30'
+                  : 'border-purple-500/40 bg-purple-500/15 text-purple-200 hover:bg-purple-500/25 hover:border-purple-500'
+              }`}
+            >
+              {audioLoading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-purple-400" />
+              ) : isPlayingAudio ? (
+                <Square className="h-3.5 w-3.5 fill-current text-rose-400" />
+              ) : (
+                <Volume2 className="h-3.5 w-3.5 text-purple-400" />
+              )}
+              {audioLoading
+                ? 'Generating Audio...'
+                : isPlayingAudio
+                ? 'Stop Audio Desk Briefing'
+                : 'Play Audio Desk Briefing'}
+            </button>
 
-          {/* Upload Settlement Statement PDF (Gemini 3.8 Flash) */}
-          <label className="flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 hover:border-sky-500 cursor-pointer whitespace-nowrap transition-colors">
-            {pdfLoading ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
-            ) : (
-              <Upload className="h-3.5 w-3.5 text-sky-400" />
-            )}
-            <span>{pdfLoading ? 'Reading PDF...' : 'Upload Statement PDF'}</span>
-            <input
-              type="file"
-              accept=".pdf,application/pdf"
-              onChange={handlePdfUpload}
-              disabled={pdfLoading}
-              className="hidden"
-            />
-          </label>
+            {/* Upload Settlement Statement PDF (Gemini 3.8 Flash) */}
+            <label className="flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 hover:border-sky-500 cursor-pointer whitespace-nowrap transition-colors">
+              {pdfLoading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
+              ) : (
+                <Upload className="h-3.5 w-3.5 text-sky-400" />
+              )}
+              <span>{pdfLoading ? 'Reading PDF...' : 'Upload Statement PDF'}</span>
+              <input
+                type="file"
+                accept=".pdf,application/pdf"
+                onChange={handlePdfUpload}
+                disabled={pdfLoading}
+                className="hidden"
+              />
+            </label>
 
-          {/* Export ISO 20022 sese.023 XML Cure File */}
-          <button
-            type="button"
-            onClick={handleExportSese023Xml}
-            className="flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 hover:border-emerald-500 whitespace-nowrap transition-colors"
-          >
-            <FileCode className="h-3.5 w-3.5 text-emerald-400" />
-            <span>Export sese.023 XML</span>
-          </button>
+            {/* Export ISO 20022 sese.023 XML Cure File */}
+            <button
+              type="button"
+              onClick={handleExportSese023Xml}
+              className="flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 hover:border-emerald-500 whitespace-nowrap transition-colors"
+            >
+              <FileCode className="h-3.5 w-3.5 text-emerald-400" />
+              <span>Export sese.023 XML</span>
+            </button>
+          </div>
         </div>
       </div>
 

@@ -4,6 +4,12 @@ All notable changes to **ClearingPulse** (Hybrid AI Post-Trade Exception & Settl
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] - 2026-11-28
+
+### Added / Improved
+- **Stop Audio Desk Briefing Control (`src/components/DetailWorkspacePane.tsx`)**: Added interactive stop playback functionality allowing users to halt active audio desk briefings or speech synthesis at any time via a toggleable **"Stop Audio Desk Briefing"** button with dynamic stop icon.
+- **Left-Aligned Multi-Row Action Layout (`src/components/DetailWorkspacePane.tsx`)**: Relocated "Play Audio Desk Briefing", "Upload Statement PDF", and "Export sese.023 XML" buttons to left-aligned wrapping rows (`items-start` and `justify-start`) for optimal UI ergonomics across workstation containers.
+
 ## [1.3.0] - 2026-11-28
 
 ### Added

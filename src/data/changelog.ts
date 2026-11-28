@@ -14,12 +14,29 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: 'v1.3.1',
+    date: '2026-11-28',
+    title: 'Stop Audio Desk Briefing Control & Left-Aligned Multi-Row Ergonomic Action Layout',
+    summary:
+      'Added interactive stop playback control for audio briefings ("Stop Audio Desk Briefing") and repositioned all action buttons to clean left-aligned wrapping rows.',
+    isLatest: true,
+    sections: [
+      {
+        category: 'Ergonomics & UI',
+        items: [
+          'Stop Audio Desk Briefing Control: Added instant stop playback functionality allowing users to halt active audio desk briefings or speech synthesis at any time via a toggleable "Stop Audio Desk Briefing" button.',
+          'Left-Aligned Multi-Row Action Layout: Relocated action buttons into clean left-aligned wrapping rows (items-start and justify-start) for optimal UI ergonomics.',
+        ],
+      },
+    ],
+  },
+  {
     version: 'v1.3.0',
     date: '2026-11-28',
     title: 'Gemini 3.1 TTS Audio Briefings, Gemini 3.8 Flash PDF Parsing & CSDR Penalty Analytics',
     summary:
       'Added "Play Audio Desk Briefing" via gemini-3.1-flash-tts-preview, PDF statement parsing via gemini-3.8-flash, interactive CSDR penalty breakdown charts, a triage audit trail history drawer, and ISO 20022 sese.023 XML cure file export.',
-    isLatest: true,
+    isLatest: false,
     sections: [
       {
         category: 'New Features',
