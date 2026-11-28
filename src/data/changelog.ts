@@ -14,12 +14,29 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: 'v1.3.3',
+    date: '2026-11-28',
+    title: '2.5s On-Device Gemini Nano Timeout Guard',
+    summary:
+      'Added a 2500ms Promise.race timeout around Firebase AI Logic model.generateContent() so slow CPU-bound Chrome Gemini Nano runs immediately fall back to the deterministic local engine or Cloud Airlock without hanging.',
+    isLatest: true,
+    sections: [
+      {
+        category: 'Architecture & Security',
+        items: [
+          'Inference Timeout Guard (src/services/aiRouter.ts): Wrapped model.generateContent() in invokeFirebaseHybridAI() with a 2500ms Promise.race timeout, timer cleanup, and late-rejection suppression so triage never stalls on CPU-bound laptops.',
+          'Synced package.json and public/manifest.json versions to v1.3.3.',
+        ],
+      },
+    ],
+  },
+  {
     version: 'v1.3.2',
     date: '2026-11-28',
     title: 'Model ID Alignment, Zero-Error Web Speech Audio Fallback & Asset Cleanup',
     summary:
       'Aligned client fallback model IDs to gemini-3.5-flash-lite, eliminated 400/500 console errors on /api/triage/audio with automatic browser Web Speech fallback and clean stop/unmount handling, and removed temporary screenshot assets.',
-    isLatest: true,
+    isLatest: false,
     sections: [
       {
         category: 'Architecture & Security',

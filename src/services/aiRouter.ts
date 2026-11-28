@@ -713,7 +713,31 @@ MarketCloseVolatility: ${marketCloseVolatilityMode}
 Payload:
 ${payloadForInference}`;
 
-    const result = await model.generateContent(prompt);
+    const HYBRID_AI_TIMEOUT_MS = 2500;
+    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+
+    const generationPromise = model.generateContent(prompt);
+    generationPromise.catch(() => {
+      // Prevent late unhandled rejection if the timeout wins the race
+    });
+
+    const timeoutPromise = new Promise<null>((resolve) => {
+      timeoutHandle = setTimeout(() => resolve(null), HYBRID_AI_TIMEOUT_MS);
+    });
+
+    let result: Awaited<typeof generationPromise> | null;
+    try {
+      result = await Promise.race([generationPromise, timeoutPromise]);
+    } finally {
+      if (timeoutHandle !== undefined) {
+        clearTimeout(timeoutHandle);
+      }
+    }
+
+    if (!result) {
+      return null;
+    }
+
     const rawText = result.response.text();
     const cleaned = rawText
       .replace(/^```json\s*/i, '')
@@ -734,7 +758,7 @@ ${payloadForInference}`;
       inferenceSource: resolvedSource,
     };
   } catch {
-    // Graceful fallback when Chrome Gemini Nano weights are unavailable or Firebase AI API is disabled
+    // Graceful fallback when Chrome Gemini Nano weights are unavailable, timed out, or Firebase AI API is disabled
     return null;
   }
 }

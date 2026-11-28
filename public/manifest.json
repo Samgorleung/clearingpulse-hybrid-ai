@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ClearingPulse — Hybrid AI Settlement Triage",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "description": "Hybrid AI Post-Trade Exception & Settlement Triage Workstation for SWIFT MT548 and ISO 20022 (sese.024) settlement fails under EU CSDR penalty regimes.",
   "permissions": ["sidePanel", "storage", "activeTab"],
   "action": {
