@@ -1128,3 +1128,40 @@ export async function routeExceptionTriage(
     },
   };
 }
+
+export async function generateAudioDeskBriefing(
+  exceptionText: string,
+  actionText: string
+): Promise<string | null> {
+  try {
+    const res = await fetch('/api/triage/audio', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ exceptionText, actionText }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data?.audioBase64 || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function parsePdfStatement(base64Pdf: string): Promise<TradeException | null> {
+  try {
+    const res = await fetch('/api/triage/pdf', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ base64Pdf }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data?.exception) {
+      return reconcileAndHealException(data.exception);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+

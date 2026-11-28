@@ -22,6 +22,8 @@ import {
   Maximize2,
   ChevronDown,
   Database,
+  BarChart3,
+  History,
 } from 'lucide-react';
 
 interface WorkstationHeaderProps {
@@ -37,6 +39,8 @@ interface WorkstationHeaderProps {
   firebaseStatus: FirebaseRuntimeStatus;
   onOpenWhatsNew: () => void;
   onRunBatchTriage: () => void;
+  onOpenCsdrModal: () => void;
+  onOpenAuditDrawer: () => void;
 }
 
 export const WorkstationHeader: React.FC<WorkstationHeaderProps> = ({
@@ -52,6 +56,8 @@ export const WorkstationHeader: React.FC<WorkstationHeaderProps> = ({
   firebaseStatus,
   onOpenWhatsNew,
   onRunBatchTriage,
+  onOpenCsdrModal,
+  onOpenAuditDrawer,
 }) => {
   const [policyDrawerOpen, setPolicyDrawerOpen] = useState(false);
   const popoverRef = useRef<HTMLDivElement | null>(null);
@@ -363,6 +369,26 @@ export const WorkstationHeader: React.FC<WorkstationHeaderProps> = ({
               </div>
             )}
           </div>
+
+          {/* CSDR Penalty Analytics Modal Button */}
+          <button
+            type="button"
+            onClick={onOpenCsdrModal}
+            className="flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-slate-700 hover:text-white whitespace-nowrap shrink-0 transition-colors"
+          >
+            <BarChart3 className="h-3.5 w-3.5 text-emerald-400" />
+            CSDR Analytics
+          </button>
+
+          {/* Triage Audit Trail History Drawer Button */}
+          <button
+            type="button"
+            onClick={onOpenAuditDrawer}
+            className="flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-slate-700 hover:text-white whitespace-nowrap shrink-0 transition-colors"
+          >
+            <History className="h-3.5 w-3.5 text-sky-400" />
+            Audit Trail
+          </button>
 
           {/* What's New Button */}
           <button

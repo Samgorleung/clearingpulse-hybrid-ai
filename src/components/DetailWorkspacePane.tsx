@@ -1,7 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { TradeException, TriageResult } from '../types/settlement';
 import { CORRUPTED_SAMPLE_PAYLOAD } from '../data/scenarios';
-import { scrubPayloadForCloudAirlock } from '../services/aiRouter';
+import {
+  scrubPayloadForCloudAirlock,
+  generateAudioDeskBriefing,
+  parsePdfStatement,
+} from '../services/aiRouter';
 import {
   Cpu,
   Cloud,
@@ -15,6 +19,9 @@ import {
   Shield,
   Play,
   ArrowRight,
+  Volume2,
+  Upload,
+  Loader2,
 } from 'lucide-react';
 
 interface DetailWorkspacePaneProps {
@@ -40,6 +47,99 @@ export const DetailWorkspacePane: React.FC<DetailWorkspacePaneProps> = ({
   const [copiedNotice, setCopiedNotice] = useState(false);
   const [copiedSwift, setCopiedSwift] = useState(false);
   const [ingestFeedback, setIngestFeedback] = useState<string | null>(null);
+  const [audioLoading, setAudioLoading] = useState(false);
+  const [isPlayingAudio, setIsPlayingAudio] = useState(false);
+  const [pdfLoading, setPdfLoading] = useState(false);
+
+  const handlePlayAudioBriefing = async () => {
+    if (audioLoading || isPlayingAudio) return;
+    setAudioLoading(true);
+    try {
+      const audioBase64 = await generateAudioDeskBriefing(
+        detectCard.plainEnglishCause,
+        cureCard.recommendedActionTitle
+      );
+      setAudioLoading(false);
+      if (audioBase64) {
+        setIsPlayingAudio(true);
+        const audio = new Audio(`data:audio/wav;base64,${audioBase64}`);
+        audio.onended = () => setIsPlayingAudio(false);
+        audio.onerror = () => setIsPlayingAudio(false);
+        await audio.play();
+      }
+    } catch {
+      setAudioLoading(false);
+      setIsPlayingAudio(false);
+    }
+  };
+
+  const handlePdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setPdfLoading(true);
+    try {
+      const reader = new FileReader();
+      reader.onload = async () => {
+        const base64String = (reader.result as string)?.split(',')[1];
+        if (base64String) {
+          const parsedException = await parsePdfStatement(base64String);
+          if (parsedException) {
+            onIngestCustomPayload(parsedException.rawSwiftPayload);
+            setIngestFeedback(`Parsed PDF settlement statement successfully via Gemini 3.8 Flash.`);
+          }
+        }
+        setPdfLoading(false);
+      };
+      reader.readAsDataURL(file);
+    } catch {
+      setPdfLoading(false);
+    }
+  };
+
+  const handleExportSese023Xml = () => {
+    const timestamp = new Date().toISOString();
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:sese.023.001.11" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <SctiesSttlmTxInstr>
+    <TxId>
+      <AcctOwnrTxId>${exception.tradeRef}-CURE-INTR</AcctOwnrTxId>
+      <PrcgId>CP-AI-TRIAGE-${exception.id}</PrcgId>
+    </TxId>
+    <SttlmParams>
+      <SttlmDt>
+        <Dt>${timestamp.split('T')[0]}</Dt>
+      </SttlmDt>
+      <SttlmSvc>CSDR</SttlmSvc>
+    </SttlmParams>
+    <TradDtls>
+      <FinInstrmId>
+        <ISIN>${exception.isin}</ISIN>
+        <Desc>${exception.ticker}</Desc>
+      </FinInstrmId>
+      <SttlmAmt Ccy="${exception.notionalCurrency}">
+        <TtlAmt>${exception.notionalAmount.toFixed(2)}</TtlAmt>
+      </SttlmAmt>
+      <SfkpgAcct>
+        <Id>${exception.safekeepingAccount}</Id>
+      </SfkpgAcct>
+    </TradDtls>
+    <CureInstr>
+      <ActionCd>${cureCard.actionCode}</ActionCd>
+      <Desc>${cureCard.recommendedActionTitle}</Desc>
+      <SwiftSnippet>${cureCard.swiftCommandSnippet}</SwiftSnippet>
+    </CureInstr>
+  </SctiesSttlmTxInstr>
+</Document>`;
+
+    const blob = new Blob([xml], { type: 'application/xml;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `sese_023_cure_${exception.tradeRef}.xml`);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  };
 
   useEffect(() => {
     setRawInput(exception.rawSwiftPayload);
@@ -169,6 +269,56 @@ export const DetailWorkspacePane: React.FC<DetailWorkspacePaneProps> = ({
           >
             <Copy className="h-3.5 w-3.5" />
             {copiedNotice ? 'Copied Notice' : 'Copy Counterparty Notice'}
+          </button>
+
+          {/* Play Audio Desk Briefing (Gemini 3.1 Flash TTS Preview) */}
+          <button
+            type="button"
+            onClick={handlePlayAudioBriefing}
+            disabled={audioLoading || isPlayingAudio}
+            className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+              isPlayingAudio
+                ? 'border-emerald-500 bg-emerald-500/20 text-emerald-300 animate-pulse'
+                : 'border-purple-500/40 bg-purple-500/15 text-purple-200 hover:bg-purple-500/25 hover:border-purple-500'
+            }`}
+          >
+            {audioLoading || isPlayingAudio ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-purple-400" />
+            ) : (
+              <Volume2 className="h-3.5 w-3.5 text-purple-400" />
+            )}
+            {audioLoading
+              ? 'Generating Audio...'
+              : isPlayingAudio
+              ? 'Playing Desk Briefing...'
+              : 'Play Audio Desk Briefing'}
+          </button>
+
+          {/* Upload Settlement Statement PDF (Gemini 3.8 Flash) */}
+          <label className="flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 hover:border-sky-500 cursor-pointer whitespace-nowrap transition-colors">
+            {pdfLoading ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
+            ) : (
+              <Upload className="h-3.5 w-3.5 text-sky-400" />
+            )}
+            <span>{pdfLoading ? 'Reading PDF...' : 'Upload Statement PDF'}</span>
+            <input
+              type="file"
+              accept=".pdf,application/pdf"
+              onChange={handlePdfUpload}
+              disabled={pdfLoading}
+              className="hidden"
+            />
+          </label>
+
+          {/* Export ISO 20022 sese.023 XML Cure File */}
+          <button
+            type="button"
+            onClick={handleExportSese023Xml}
+            className="flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 hover:border-emerald-500 whitespace-nowrap transition-colors"
+          >
+            <FileCode className="h-3.5 w-3.5 text-emerald-400" />
+            <span>Export sese.023 XML</span>
           </button>
         </div>
       </div>

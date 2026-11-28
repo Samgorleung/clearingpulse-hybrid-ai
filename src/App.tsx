@@ -33,6 +33,8 @@ import { CsdrCutoffMatrix } from './components/CsdrCutoffMatrix';
 import { DetailWorkspacePane } from './components/DetailWorkspacePane';
 import { ExtensionSidePanelPreview } from './components/ExtensionSidePanelPreview';
 import { WhatsNewModal } from './components/WhatsNewModal';
+import { CsdrPenaltyBreakdownModal } from './components/CsdrPenaltyBreakdownModal';
+import { AuditTrailDrawer } from './components/AuditTrailDrawer';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { X, Compass } from 'lucide-react';
 
@@ -64,6 +66,8 @@ export default function App() {
   const [triageMap, setTriageMap] = useState<Record<string, TriageResult>>({});
   const [isTriaging, setIsTriaging] = useState<boolean>(false);
   const [whatsNewOpen, setWhatsNewOpen] = useState<boolean>(false);
+  const [csdrModalOpen, setCsdrModalOpen] = useState<boolean>(false);
+  const [auditDrawerOpen, setAuditDrawerOpen] = useState<boolean>(false);
   const [showOnboardingBanner, setShowOnboardingBanner] = useState<boolean>(() => {
     try {
       return localStorage.getItem(ONBOARDING_DISMISSED_KEY) !== 'true';
@@ -249,6 +253,8 @@ export default function App() {
         firebaseStatus={firebaseStatus}
         onOpenWhatsNew={() => setWhatsNewOpen(true)}
         onRunBatchTriage={handleBatchTriageAll}
+        onOpenCsdrModal={() => setCsdrModalOpen(true)}
+        onOpenAuditDrawer={() => setAuditDrawerOpen(true)}
       />
 
       {/* Main Content Surface */}
@@ -325,6 +331,19 @@ export default function App() {
       <WhatsNewModal
         isOpen={whatsNewOpen}
         onClose={() => setWhatsNewOpen(false)}
+      />
+
+      {/* CSDR Penalty Breakdown Analytics Modal */}
+      <CsdrPenaltyBreakdownModal
+        exceptions={exceptions}
+        isOpen={csdrModalOpen}
+        onClose={() => setCsdrModalOpen(false)}
+      />
+
+      {/* Triage Audit Trail History Drawer */}
+      <AuditTrailDrawer
+        isOpen={auditDrawerOpen}
+        onClose={() => setAuditDrawerOpen(false)}
       />
       </div>
     </ErrorBoundary>

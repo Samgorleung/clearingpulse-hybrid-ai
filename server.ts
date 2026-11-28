@@ -159,6 +159,131 @@ Provide a structured 3-Step Post-Trade Triage & Resolution plan in JSON matching
     }
   });
 
+  // Audio Desk Briefing Endpoint via gemini-3.1-flash-tts-preview
+  app.post('/api/triage/audio', async (req, res) => {
+    try {
+      const { exceptionText, actionText } = req.body;
+      const apiKey = process.env.GEMINI_API_KEY;
+      if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+        res.status(400).json({ error: 'Gemini API key not configured for TTS' });
+        return;
+      }
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      });
+
+      const promptText = `Provide a professional 25-second executive post-trade desk briefing for senior traders: ${exceptionText}. Recommended action: ${actionText}. Speak clearly, authoritatively, and concisely.`;
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-3.1-flash-tts-preview',
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: promptText,
+                speechMetadata: { style: 'Professional senior post-trade clearing desk anchor' },
+              },
+            ],
+          },
+        ],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: 'Kore' },
+            },
+          },
+        },
+      });
+
+      const base64Audio =
+        response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      if (!base64Audio) {
+        res.status(500).json({ error: 'Failed to generate audio briefing' });
+        return;
+      }
+      res.json({ audioBase64: base64Audio });
+    } catch (err: any) {
+      console.warn('Audio TTS generation error:', err?.message || err);
+      res.status(500).json({ error: err?.message || 'Audio generation failed' });
+    }
+  });
+
+  // PDF Settlement Statement Parsing Endpoint via gemini-3.8-flash
+  app.post('/api/triage/pdf', async (req, res) => {
+    try {
+      const { base64Pdf } = req.body;
+      if (!base64Pdf) {
+        res.status(400).json({ error: 'Missing base64Pdf' });
+        return;
+      }
+      const apiKey = process.env.GEMINI_API_KEY;
+      if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+        res.status(400).json({ error: 'Gemini API key not configured' });
+        return;
+      }
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      });
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-3.8-flash',
+        contents: [
+          {
+            inlineData: {
+              mimeType: 'application/pdf',
+              data: base64Pdf,
+            },
+          },
+          {
+            text: 'Extract the primary post-trade settlement exception or fail notice details from this PDF statement. Return strictly valid JSON matching the schema.',
+          },
+        ],
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              tradeRef: { type: Type.STRING },
+              isin: { type: Type.STRING },
+              ticker: { type: Type.STRING },
+              notionalAmount: { type: Type.NUMBER },
+              notionalCurrency: { type: Type.STRING },
+              isoFailCode: { type: Type.STRING },
+              hoursToCutOff: { type: Type.NUMBER },
+              csdrDailyPenaltyEur: { type: Type.NUMBER },
+              safekeepingAccount: { type: Type.STRING },
+              counterpartyBic: { type: Type.STRING },
+              rawSwiftPayload: { type: Type.STRING },
+            },
+            required: [
+              'tradeRef',
+              'isin',
+              'ticker',
+              'notionalAmount',
+              'notionalCurrency',
+              'isoFailCode',
+              'hoursToCutOff',
+              'csdrDailyPenaltyEur',
+              'safekeepingAccount',
+              'counterpartyBic',
+              'rawSwiftPayload',
+            ],
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text ?? '{}').trim());
+      res.json({ exception: parsed });
+    } catch (err: any) {
+      console.warn('PDF parsing error:', err?.message || err);
+      res.status(500).json({ error: err?.message || 'PDF parsing failed' });
+    }
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
