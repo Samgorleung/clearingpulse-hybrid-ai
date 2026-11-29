@@ -159,7 +159,7 @@ Provide a structured 3-Step Post-Trade Triage & Resolution plan in JSON matching
     }
   });
 
-  // Audio Desk Briefing Endpoint via gemini-3.1-flash-tts-preview
+  // Audio Desk Briefing Endpoint via gemini-3.8-flash-lite-tts
   app.post('/api/triage/audio', async (req, res) => {
     try {
       const { exceptionText, actionText } = req.body;
@@ -167,6 +167,7 @@ Provide a structured 3-Step Post-Trade Triage & Resolution plan in JSON matching
       if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
         res.status(200).json({
           audioBase64: null,
+          mimeType: null,
           fallbackToWebSpeech: true,
         });
         return;
@@ -179,7 +180,7 @@ Provide a structured 3-Step Post-Trade Triage & Resolution plan in JSON matching
       const promptText = `Provide a professional 25-second executive post-trade desk briefing for senior traders: ${exceptionText}. Recommended action: ${actionText}. Speak clearly, authoritatively, and concisely.`;
 
       const response = await ai.models.generateContent({
-        model: 'gemini-3.1-flash-tts-preview',
+        model: 'gemini-3.8-flash-lite-tts',
         contents: [
           {
             role: 'user',
@@ -201,26 +202,34 @@ Provide a structured 3-Step Post-Trade Triage & Resolution plan in JSON matching
         },
       });
 
-      const base64Audio =
-        response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      const inlineAudio =
+        response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+      const base64Audio = inlineAudio?.data;
+      const mimeType = inlineAudio?.mimeType || 'audio/wav';
       if (!base64Audio) {
         res.status(200).json({
           audioBase64: null,
+          mimeType: null,
           fallbackToWebSpeech: true,
         });
         return;
       }
-      res.status(200).json({ audioBase64: base64Audio, fallbackToWebSpeech: false });
+      res.status(200).json({
+        audioBase64: base64Audio,
+        mimeType,
+        fallbackToWebSpeech: false,
+      });
     } catch (err: any) {
       console.warn('Audio TTS fallback triggered:', err?.message || err);
       res.status(200).json({
         audioBase64: null,
+        mimeType: null,
         fallbackToWebSpeech: true,
       });
     }
   });
 
-  // PDF Settlement Statement Parsing Endpoint via gemini-3.8-flash
+  // PDF Settlement Statement Parsing Endpoint via gemini-4-hydrogen
   app.post('/api/triage/pdf', async (req, res) => {
     try {
       const { base64Pdf } = req.body;
@@ -239,7 +248,7 @@ Provide a structured 3-Step Post-Trade Triage & Resolution plan in JSON matching
       });
 
       const response = await ai.models.generateContent({
-        model: 'gemini-3.1-flash-lite',
+        model: 'gemini-4-hydrogen',
         contents: [
           {
             inlineData: {

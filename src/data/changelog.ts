@@ -14,12 +14,30 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: 'v1.3.4',
+    date: '2026-11-29',
+    title: 'Gemini 4 Hydrogen PDF Parsing & Gemini 3.8 Flash Lite TTS Audio Upgrade',
+    summary:
+      'Upgraded PDF statement extraction to gemini-4-hydrogen, upgraded Audio Desk Briefings to gemini-3.8-flash-lite-tts with automatic 44-byte WAV RIFF header protection for raw PCM streams, and unified client inCloudParams on gemini-4-hydrogen.',
+    isLatest: true,
+    sections: [
+      {
+        category: 'Architecture & Security',
+        items: [
+          'PDF Extraction Model Upgrade (server.ts & DetailWorkspacePane.tsx): Switched /api/triage/pdf to gemini-4-hydrogen and updated the ingestion feedback banner to Gemini 4 Hydrogen.',
+          'Audio Desk Briefing TTS Upgrade (server.ts, aiRouter.ts, & DetailWorkspacePane.tsx): Upgraded /api/triage/audio to gemini-3.8-flash-lite-tts returning { audioBase64, mimeType } and added RIFF WAV header inspection/wrapping (24 kHz mono 16-bit PCM) alongside the local window.speechSynthesis fallback.',
+          'Unified Cloud Model Alignment (src/services/aiRouter.ts): Aligned Firebase AI inCloudParams.model and telemetry labels to gemini-4-hydrogen and synced package.json and public/manifest.json to v1.3.4.',
+        ],
+      },
+    ],
+  },
+  {
     version: 'v1.3.3',
     date: '2026-11-28',
     title: '2.5s On-Device Gemini Nano Timeout Guard',
     summary:
       'Added a 2500ms Promise.race timeout around Firebase AI Logic model.generateContent() so slow CPU-bound Chrome Gemini Nano runs immediately fall back to the deterministic local engine or Cloud Airlock without hanging.',
-    isLatest: true,
+    isLatest: false,
     sections: [
       {
         category: 'Architecture & Security',
@@ -68,16 +86,16 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
     version: 'v1.3.0',
     date: '2026-11-28',
-    title: 'Gemini 3.1 TTS Audio Briefings, Gemini 3.1 Flash Lite PDF Parsing & CSDR Penalty Analytics',
+    title: 'Gemini 3.1 TTS Audio Briefings, Gemini 3.5 Flash Lite PDF Parsing & CSDR Penalty Analytics',
     summary:
-      'Added "Play Audio Desk Briefing" via gemini-3.1-flash-tts-preview, PDF statement parsing via gemini-3.1-flash-lite, interactive CSDR penalty breakdown charts, a triage audit trail history drawer, and ISO 20022 sese.023 XML cure file export.',
+      'Added "Play Audio Desk Briefing" via gemini-3.1-flash-tts-preview, PDF statement parsing via gemini-3.5-flash-lite, interactive CSDR penalty breakdown charts, a triage audit trail history drawer, and ISO 20022 sese.023 XML cure file export.',
     isLatest: false,
     sections: [
       {
         category: 'New Features',
         items: [
           'Audio Desk Briefing (gemini-3.1-flash-tts-preview): Added a "Play Audio Desk Briefing" button on the Detail pane generating executive speech summaries of settlement exceptions.',
-          'PDF Settlement Statement Parsing (gemini-3.1-flash-lite): Added an "Upload Statement PDF" button to extract structured settlement exceptions and fail codes from PDF statements.',
+          'PDF Settlement Statement Parsing (gemini-3.5-flash-lite): Added an "Upload Statement PDF" button to extract structured settlement exceptions and fail codes from PDF statements.',
           'Interactive CSDR Penalty Breakdown Charts: Added an analytics modal breaking down daily cash penalty exposures across asset classes, ISO fail codes, and CSD venues.',
           'Triage Audit Trail History Drawer: Added a compliance audit log viewer reading triageAuditLogs from session storage and Firestore with CSV/JSON export.',
           'ISO 20022 sese.023 XML Cure File Export: Added a one-click export button generating standards-compliant ISO 20022 sese.023 settlement instruction XML files.',

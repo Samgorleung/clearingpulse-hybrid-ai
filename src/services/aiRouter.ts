@@ -693,7 +693,7 @@ async function invokeFirebaseHybridAI(
     const model = getGenerativeModel(ai, {
       mode: firebaseInferenceMode,
       inCloudParams: {
-        model: 'gemini-3.5-flash-lite',
+        model: 'gemini-4-hydrogen',
         generationConfig: {
           responseMimeType: 'application/json',
         },
@@ -956,7 +956,7 @@ export async function routeExceptionTriage(
           tokensSavedLocally: estimatedTokens,
           modelUsed: isLocalSource
             ? 'firebase/ai · gemini-nano-4 (On-Device)'
-            : 'firebase/ai · gemini-3.5-flash-lite (Cloud)',
+            : 'firebase/ai · gemini-4-hydrogen (Cloud)',
           routingReason,
           timestampIso: new Date().toISOString(),
         },
@@ -1145,7 +1145,7 @@ export async function routeExceptionTriage(
         healedFields: healedException.healedFieldsLog ?? [],
         redactedPayload,
         tokensSavedLocally: 0,
-        modelUsed: 'gemini-3.5-flash-lite (Airlock Fallback)',
+        modelUsed: 'gemini-4-hydrogen (Airlock Fallback)',
         routingReason,
         timestampIso: new Date().toISOString(),
       },
@@ -1153,10 +1153,15 @@ export async function routeExceptionTriage(
   };
 }
 
+export interface AudioBriefingPayload {
+  audioBase64: string;
+  mimeType: string;
+}
+
 export async function generateAudioDeskBriefing(
   exceptionText: string,
   actionText: string
-): Promise<string | null> {
+): Promise<AudioBriefingPayload | null> {
   try {
     const res = await fetch('/api/triage/audio', {
       method: 'POST',
@@ -1165,7 +1170,11 @@ export async function generateAudioDeskBriefing(
     });
     if (!res.ok) return null;
     const data = await res.json();
-    return data?.audioBase64 || null;
+    if (!data?.audioBase64) return null;
+    return {
+      audioBase64: data.audioBase64,
+      mimeType: data.mimeType || 'audio/wav',
+    };
   } catch {
     return null;
   }

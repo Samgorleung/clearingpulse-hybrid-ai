@@ -4,6 +4,13 @@ All notable changes to **ClearingPulse** (Hybrid AI Post-Trade Exception & Settl
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.4] - 2026-11-29
+
+### Fixed / Upgraded
+- **Verified PDF Statement Parsing Model (`server.ts` & `src/components/DetailWorkspacePane.tsx`)**: Switched `/api/triage/pdf` to `'gemini-4-hydrogen'` for reliable structured PDF extraction and updated the upload confirmation message to display `Gemini 4 Hydrogen`.
+- **Verified Gemini 3.8 TTS Audio Desk Briefing & WAV Header Guard (`server.ts`, `src/services/aiRouter.ts`, & `src/components/DetailWorkspacePane.tsx`)**: Upgraded `/api/triage/audio` from `'gemini-3.1-flash-tts-preview'` to `'gemini-3.8-flash-lite-tts'`, returned `{ audioBase64, mimeType }`, and added RIFF header inspection that prepends a standard 44-byte WAV header (24 kHz, mono, 16-bit PCM) whenever raw PCM bytes are received while preserving the `window.speechSynthesis` fallback.
+- **Unified Client Cloud Model ID (`src/services/aiRouter.ts`)**: Aligned `inCloudParams.model` and telemetry fallback labels to `'gemini-4-hydrogen'`.
+
 ## [1.3.3] - 2026-11-28
 
 ### Fixed
@@ -26,7 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 - **Audio Desk Briefing via Gemini TTS (`server.ts`, `src/services/aiRouter.ts`, & `src/components/DetailWorkspacePane.tsx`)**: Added a "Play Audio Desk Briefing" button powered by `gemini-3.1-flash-tts-preview` and server endpoint `/api/triage/audio`, generating professional audio speech summaries of settlement exceptions.
-- **PDF Settlement Statement Reading (`server.ts`, `src/services/aiRouter.ts`, & `src/components/DetailWorkspacePane.tsx`)**: Added an "Upload Statement PDF" feature powered by `gemini-3.1-flash-lite` and server endpoint `/api/triage/pdf`, extracting structured exception fields from uploaded settlement statement PDFs.
+- **PDF Settlement Statement Reading (`server.ts`, `src/services/aiRouter.ts`, & `src/components/DetailWorkspacePane.tsx`)**: Added an "Upload Statement PDF" feature powered by `gemini-3.5-flash-lite` and server endpoint `/api/triage/pdf`, extracting structured exception fields from uploaded settlement statement PDFs.
 - **Interactive CSDR Penalty Breakdown Charts (`src/components/CsdrPenaltyBreakdownModal.tsx`)**: Added an interactive analytics modal breaking down daily cash penalty exposures across asset classes, ISO fail codes, and CSD venues.
 - **Audit Trail History Drawer (`src/components/AuditTrailDrawer.tsx`)**: Added a compliance audit trail drawer reading `triageAuditLogs` from session storage and Firestore, with CSV and JSON export capabilities.
 - **ISO 20022 XML sese.023 Cure File Export (`src/components/DetailWorkspacePane.tsx`)**: Added a one-click export button for standards-compliant ISO 20022 `sese.023` settlement instruction and cure XML files.

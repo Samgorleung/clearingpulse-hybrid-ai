@@ -78,6 +78,62 @@ export const DetailWorkspacePane: React.FC<DetailWorkspacePaneProps> = ({
     };
   }, [exception.id]);
 
+  const ensureWavAudioBytes = (
+    rawBytes: Uint8Array,
+    mimeType?: string
+  ): Uint8Array<ArrayBuffer> => {
+    const hasRiffHeader =
+      rawBytes.length >= 4 &&
+      rawBytes[0] === 0x52 && // R
+      rawBytes[1] === 0x49 && // I
+      rawBytes[2] === 0x46 && // F
+      rawBytes[3] === 0x46;   // F
+
+    const lowerMime = (mimeType || '').toLowerCase();
+    const isRawPcmMime =
+      lowerMime.includes('audio/l16') || lowerMime.includes('audio/pcm');
+
+    if (hasRiffHeader && !isRawPcmMime) {
+      const copy = new Uint8Array(new ArrayBuffer(rawBytes.byteLength));
+      copy.set(rawBytes);
+      return copy;
+    }
+
+    // Prepend standard 44-byte WAV RIFF header (24000 Hz, 1 channel, 16-bit PCM)
+    const sampleRate = 24000;
+    const numChannels = 1;
+    const bitsPerSample = 16;
+    const byteRate = sampleRate * numChannels * (bitsPerSample / 8);
+    const blockAlign = numChannels * (bitsPerSample / 8);
+    const dataSize = rawBytes.byteLength;
+    const buffer = new ArrayBuffer(44 + dataSize);
+    const view = new DataView(buffer);
+
+    const writeAscii = (offset: number, value: string) => {
+      for (let i = 0; i < value.length; i++) {
+        view.setUint8(offset + i, value.charCodeAt(i));
+      }
+    };
+
+    writeAscii(0, 'RIFF');
+    view.setUint32(4, 36 + dataSize, true);
+    writeAscii(8, 'WAVE');
+    writeAscii(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, numChannels, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, byteRate, true);
+    view.setUint16(32, blockAlign, true);
+    view.setUint16(34, bitsPerSample, true);
+    writeAscii(36, 'data');
+    view.setUint32(40, dataSize, true);
+
+    const wavBytes = new Uint8Array(buffer);
+    wavBytes.set(rawBytes, 44);
+    return wavBytes;
+  };
+
   const handlePlayAudioBriefing = async () => {
     if (isPlayingAudio) {
       stopActiveAudio();
@@ -87,19 +143,20 @@ export const DetailWorkspacePane: React.FC<DetailWorkspacePaneProps> = ({
     if (audioLoading || !triageResult) return;
     setAudioLoading(true);
     try {
-      const audioBase64 = await generateAudioDeskBriefing(
+      const audioPayload = await generateAudioDeskBriefing(
         triageResult.detectCard.plainEnglishCause,
         triageResult.cureCard.recommendedActionTitle
       );
       setAudioLoading(false);
-      if (audioBase64) {
-        const binaryString = atob(audioBase64);
+      if (audioPayload?.audioBase64) {
+        const binaryString = atob(audioPayload.audioBase64);
         const len = binaryString.length;
-        const bytes = new Uint8Array(len);
+        const rawBytes = new Uint8Array(len);
         for (let i = 0; i < len; i++) {
-          bytes[i] = binaryString.charCodeAt(i);
+          rawBytes[i] = binaryString.charCodeAt(i);
         }
-        const blob = new Blob([bytes], { type: 'audio/wav' });
+        const wavBytes = ensureWavAudioBytes(rawBytes, audioPayload.mimeType);
+        const blob = new Blob([wavBytes], { type: 'audio/wav' });
         const audioUrl = URL.createObjectURL(blob);
         audioUrlRef.current = audioUrl;
         const audio = new Audio(audioUrl);
@@ -150,7 +207,7 @@ export const DetailWorkspacePane: React.FC<DetailWorkspacePaneProps> = ({
           const parsedException = await parsePdfStatement(base64String);
           if (parsedException) {
             onIngestCustomPayload(parsedException.rawSwiftPayload);
-            setIngestFeedback(`Parsed PDF settlement statement successfully via Gemini 3.8 Flash.`);
+            setIngestFeedback(`Parsed PDF settlement statement successfully via Gemini 4 Hydrogen.`);
           }
         }
         setPdfLoading(false);
