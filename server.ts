@@ -239,7 +239,7 @@ Provide a structured 3-Step Post-Trade Triage & Resolution plan in JSON matching
       });
 
       const response = await ai.models.generateContent({
-        model: 'gemini-3.8-flash',
+        model: 'gemini-3.1-flash-lite',
         contents: [
           {
             inlineData: {
